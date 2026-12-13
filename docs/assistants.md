@@ -63,6 +63,10 @@ No new environment variables. `APP_ORIGIN` must be the public HTTPS address, bec
 | `GET /api/v1/connections`                         | Signed-in: the connector address and your approved assistants                 |
 | `DELETE /api/v1/connections/:id`                  | Signed-in: disconnect an assistant                                            |
 
+## Currency
+
+Assistants can only add transactions in the currency from Settings, the same as the web form. `add_transaction` takes an optional `currency` only as a check: when the user names a different currency, the tool refuses and asks for the amount in their own currency, rather than storing it or relabelling it.
+
 ## Errors
 
 Every tool failure comes back as a normal tool result with `isError: true` and one plain sentence: what was wrong, how to fix it, and, for writes, whether anything changed ("Nothing was saved."). Assistants relay these instead of reporting a broken connector.

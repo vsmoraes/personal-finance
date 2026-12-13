@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Assistant connectors: transactions added by an assistant are always in the currency from Settings. A different currency is refused with a message asking for the amount in the user's currency, instead of being stored. Amount searches use the Settings currency too.
 - Assistant connectors: input slips (a currency like `usd` or `€`, an amount sent as text, a date not in YYYY-MM-DD, an over-long merchant) now return a plain sentence explaining the fix instead of a protocol error that looked like the connector had stopped working. Every failure says whether anything was saved. Searching by amount no longer fails, a type that contradicts the category is refused instead of ignored, read-only connections explain how to get write access, and unexpected errors no longer leak internal messages.
 
 ### Changed
