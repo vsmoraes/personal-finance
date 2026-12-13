@@ -223,7 +223,7 @@ export function financeServer(
     { name: "personal-finance", version: "1.0.0" },
     {
       instructions:
-        "Personal Finance keeps the user's income, expenses, categories and monthly budgets. Amounts are in the user's default currency unless stated. Call list_categories before add_transaction when unsure which category fits. Before add_transaction or delete_transaction, repeat the amount, category, merchant and date back to the user and wait for them to confirm. When a tool returns an error, the message says what was wrong and whether anything changed: fix the input and try again if the fix is clear, otherwise tell the user in plain words and ask. Never repeat a failed add_transaction without checking search_transactions first unless the message says nothing was saved.",
+        "Personal Finance keeps the user's income, expenses, categories and monthly budgets. Every amount is in the user's own currency (shown in each tool result); the app does not record or convert other currencies, so if the user names another currency, ask them for the amount in theirs. Call list_categories before add_transaction when unsure which category fits. Before add_transaction or delete_transaction, repeat the amount, category, merchant and date back to the user and wait for them to confirm. When a tool returns an error, the message says what was wrong and whether anything changed: fix the input and try again if the fix is clear, otherwise tell the user in plain words and ask. Never repeat a failed add_transaction without checking search_transactions first unless the message says nothing was saved.",
     },
   );
   const canWrite = granted.includes(scopes.write);
@@ -350,19 +350,13 @@ export function financeServer(
         type: z.string().optional().describe("income or expense."),
         min_amount: looseNumber.describe("Smallest amount, in major units."),
         max_amount: looseNumber.describe("Largest amount, in major units."),
-        currency: z
-          .string()
-          .optional()
-          .describe(
-            "Currency of min_amount and max_amount. Defaults to the user's currency.",
-          ),
         limit: looseNumber.describe("How many to return, 1–50. Default 20."),
       },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     (input) =>
       reads(async () => {
-        const { categories, currency: fallback, today, show } = await context();
+        const { categories, currency, today, show } = await context();
         const category = input.category?.trim()
           ? findCategory(categories, input.category)
           : undefined;
@@ -379,7 +373,6 @@ export function financeServer(
           );
         const filtered =
           input.min_amount !== undefined || input.max_amount !== undefined;
-        const currency = currencyInput(input.currency, fallback);
         const minor = (value: number | string | undefined, field: string) => {
           const decimal = filterAmountInput(value, currency, field);
           return decimal === undefined
@@ -402,7 +395,7 @@ export function financeServer(
             startDate,
             endDate,
             categoryId: category?.id ?? "",
-            // Amount bounds are in one currency; the API needs to know which.
+            // Amount bounds are in the user's currency; the API needs to know it.
             currencyCode: filtered ? currency : "",
             type:
               type === "income"
@@ -613,7 +606,7 @@ export function financeServer(
             .string()
             .optional()
             .describe(
-              "Three-letter ISO currency code, such as EUR. Defaults to the user's currency.",
+              "The currency the user said, if any. Only the user's own currency is accepted; passing it lets a different one be caught instead of recorded as the wrong amount.",
             ),
           include_in_budget: z.union([z.boolean(), z.string()]).optional(),
           idempotency_key: z
@@ -655,7 +648,14 @@ export function financeServer(
             return failure(
               `${categoryLabel(category)} is an ${typeName(category.type)} category, but this was described as ${type === "income" ? "income" : "an expense"}. Pick a matching category, or leave type out. Nothing was saved.`,
             );
-          const currency = currencyInput(input.currency, fallback);
+          // Transactions are always in the currency from Settings. A different
+          // one is refused, never stored or silently relabelled.
+          const currency = fallback;
+          const named = currencyInput(input.currency, fallback);
+          if (named !== currency)
+            return failure(
+              `This app records everything in ${currency}, and does not convert currencies. Ask the user for the amount in ${currency}. Nothing was saved.`,
+            );
           const amount = amountInput(input.amount, currency);
           const merchant = textInput(input.merchant, "merchant", 250);
           const note = textInput(input.note, "note", 4000);

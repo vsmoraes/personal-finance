@@ -384,7 +384,17 @@ describe("assistant connectors", () => {
       ["add_transaction", { amount: -5 }, /more than zero/],
       ["add_transaction", { amount: 0 }, /more than zero/],
       ["add_transaction", { amount: 12.555 }, /at most 2 decimal places/],
-      ["add_transaction", { amount: 10.5, currency: "JPY" }, /no decimal/],
+      [
+        "add_transaction",
+        { amount: 10, currency: "BRL" },
+        /records everything in EUR/,
+      ],
+      [
+        "add_transaction",
+        { amount: 10, currency: "reais" },
+        /Ask the user for the amount in EUR/,
+      ],
+      ["add_transaction", { amount: 10, currency: "usd" }, /does not convert/],
       ["add_transaction", { amount: 1e21 }, /too large/],
       ["add_transaction", { amount: 12, date: "13/12/2026" }, /YYYY-MM-DD/],
       [
@@ -433,8 +443,8 @@ describe("assistant connectors", () => {
       [{ amount: "12,50", currency: "eur" }, /€12\.50/],
       [{ amount: 12, currency: "€" }, /€12\.00/],
       [{ amount: "€8" }, /€8\.00/],
-      [{ amount: 10, currency: "reais" }, /R\$10\.00/],
-      [{ amount: 1000, currency: "jpy" }, /¥1,000/],
+      [{ amount: 9, currency: "EUR" }, /€9\.00/],
+      [{ amount: 7, currency: "euros" }, /€7\.00/],
       [{ amount: 3, type: "spending", category: "groceries" }, /Groceries/],
       [{ amount: 4, include_in_budget: "no" }, /Added expense/],
     ];
@@ -462,25 +472,16 @@ describe("assistant connectors", () => {
     expect(again.structuredContent).toEqual(retried.structuredContent);
   });
 
-  it("filters searches by amount in the user's currency or a named one", async () => {
+  it("filters searches by amount in the user's currency", async () => {
     const { access_token: token } = await connect({ allowWrite: true });
     await call(token, "add_transaction", { amount: 60, merchant: "Big shop" });
     await call(token, "add_transaction", { amount: 5, merchant: "Coffee" });
-    await call(token, "add_transaction", {
-      amount: 80,
-      currency: "USD",
-      merchant: "Dollar shop",
-    });
     const euros = await call(token, "search_transactions", { min_amount: 50 });
     expect(euros.isError).toBeFalsy();
     expect(euros.structuredContent?.["matched"]).toBe(1);
     expect(euros.content[0]?.text).toContain("Big shop");
-    const dollars = await call(token, "search_transactions", {
-      min_amount: "50",
-      currency: "usd",
-    });
-    expect(dollars.structuredContent?.["matched"]).toBe(1);
-    expect(dollars.content[0]?.text).toContain("Dollar shop");
+    const text = await call(token, "search_transactions", { min_amount: "50" });
+    expect(text.structuredContent?.["matched"]).toBe(1);
     const capped = await call(token, "search_transactions", { limit: 500 });
     expect(capped.isError).toBeFalsy();
   });
