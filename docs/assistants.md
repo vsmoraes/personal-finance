@@ -1,28 +1,53 @@
 # Assistant connectors (Claude, ChatGPT)
 
-Personal Finance exposes a [Model Context Protocol](https://modelcontextprotocol.io) server so assistants such as Claude and ChatGPT can read and add transactions for you, including from their voice modes. For example: "I spent €12 at Mercadona on groceries", "How much did I spend on dining in November?", "Am I over budget this month?"
+Personal Finance exposes a [Model Context Protocol](https://modelcontextprotocol.io) server so assistants such as Claude and ChatGPT can read and manage your finances for you, including from their voice modes. For example: "I spent €12 at Mercadona on groceries", "How much did I spend on dining in November?", "Am I over budget this month?", "Set my groceries budget to €400 from next month."
 
 ## Connect an assistant
 
 The connector address is `<APP_ORIGIN>/mcp`, for example `https://personal-finance-henna-six.vercel.app/mcp`. Settings › Connected apps shows it with a copy button.
 
-- **Claude:** Customize › Connectors, add a custom connector and paste the address. Claude calls the server from Anthropic's cloud, so the app must be reachable on the public internet.
-- **ChatGPT:** Plugins › + › Add custom MCP server, paste the address and choose OAuth. Custom MCP servers are available to ChatGPT Business and Enterprise/Edu workspaces.
+- **Claude:** Plugins › add a custom connector and paste the address. Claude calls the server from Anthropic's cloud, so the app must be reachable on the public internet.
+- **ChatGPT:** on Plus or Pro, first turn on Developer mode (Settings › Security and login); Business, Enterprise and Edu workspaces need an admin to allow custom MCP connectors. Then Plugins › + › add a custom MCP server, paste the address and choose OAuth.
 
-The assistant then opens a sign-in window. Sign in with Google as usual, then approve access. Reading is always included; adding and deleting transactions is a checkbox you can leave off. Settings › Connected apps lists every approved assistant with when it was last used, and **Disconnect** revokes it immediately.
+The assistant then opens a sign-in window. Sign in with Google as usual, then approve access. Reading is always included; making changes is a checkbox you can leave off. Settings › Connected apps lists every approved assistant with when it was last used, and **Disconnect** revokes it immediately.
 
 ## Tools
 
-| Tool                  | Access | What it does                                                                                                                       |
-| --------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `list_categories`     | read   | Income and expense categories with their IDs                                                                                       |
-| `search_transactions` | read   | Filter by text, dates, category, type and amount; returns the newest matches plus totals for every match                           |
-| `get_summary`         | read   | Income, expenses, net savings, savings rate and top spending categories for a month or year                                        |
-| `get_budget_status`   | read   | Spent against budget for each category, with what is left or over                                                                  |
-| `add_transaction`     | write  | Records an expense or income; the category decides which. Accepts an optional `idempotency_key` so retries never create duplicates |
-| `delete_transaction`  | write  | Deletes one transaction by ID, for undoing a mistaken entry                                                                        |
+Assistants can do everything the app does except change Settings. Each area's tools live in their own file under `apps/api/src/mcp/`.
 
-Write tools are listed for every connection, but on a read-only connection they change nothing and explain how to reconnect with write access. The server's instructions ask assistants to read the details back and get confirmation before adding or deleting; the tools also carry MCP `readOnlyHint` and `destructiveHint` annotations so clients can prompt.
+| Area          | Tool                          | Access | What it does                                                                       |
+| ------------- | ----------------------------- | ------ | ---------------------------------------------------------------------------------- |
+| Transactions  | `search_transactions`         | read   | Filter by text, dates, category, type and amount; newest matches plus totals       |
+|               | `add_transaction`             | write  | Records an expense or income; optional `idempotency_key` makes retries safe        |
+|               | `update_transaction`          | write  | Changes amount, category, merchant, date, note or budget inclusion                 |
+|               | `recategorize_transactions`   | write  | Moves up to 1000 transactions to a category                                        |
+|               | `delete_transaction`          | write  | Deletes one transaction                                                            |
+| Categories    | `list_categories`             | read   | Categories with default monthly budgets and IDs; optionally archived ones          |
+|               | `save_category`               | write  | Creates or updates: name, type, budgeted, default monthly budget, colour, archived |
+|               | `delete_category`             | write  | Archives a category (past transactions keep it)                                    |
+| Budgets       | `list_budgets`                | read   | Default and month-specific budgets with IDs                                        |
+|               | `get_budget_status`           | read   | Spent against budget per category for a month or year                              |
+|               | `set_budget`                  | write  | Budget from a month on, for one month, or for a range                              |
+|               | `delete_budget`               | write  | Deletes a month-specific or range budget                                           |
+|               | `copy_budgets`                | write  | Copies a month's budgets to other months, or a year to another year                |
+| Recurring     | `list_recurring_commitments`  | read   | Rent, subscriptions, salary and other regular amounts                              |
+|               | `save_recurring_commitment`   | write  | Adds or updates one                                                                |
+|               | `delete_recurring_commitment` | write  | Deletes one                                                                        |
+| Rules         | `list_rules`                  | read   | Categorization rules in the order they run                                         |
+|               | `save_rule`                   | write  | Adds or updates a rule                                                             |
+|               | `delete_rule`                 | write  | Deletes a rule                                                                     |
+|               | `preview_rules`               | read   | Which transactions the rules would move, without changing anything                 |
+|               | `apply_rules`                 | write  | Runs the rules over existing transactions                                          |
+| What-if plans | `list_plans`                  | read   | Plans and their changes                                                            |
+|               | `save_plan`                   | write  | Creates or updates a plan and its list of changes                                  |
+|               | `delete_plan`                 | write  | Deletes a plan                                                                     |
+| Reports       | `get_summary`                 | read   | Income, expenses, savings rate and top categories for a month or year              |
+|               | `get_year_report`             | read   | Actual figures for each month of a year                                            |
+|               | `get_forecast`                | read   | Actual past months and forecast future months, optionally with a plan              |
+| Imports       | `preview_import`              | write  | Reads CSV text: first the headers, then a preview with a column mapping            |
+|               | `confirm_import`              | write  | Saves a previewed import, skipping duplicates                                      |
+
+Write tools are listed for every connection, but on a read-only connection they change nothing and explain how to reconnect with write access. The server's instructions ask assistants to read back what will change and get confirmation before any write; the tools also carry MCP `readOnlyHint` and `destructiveHint` annotations so clients can prompt.
 
 Tools run through the same application layer as the web UI: the same validation, money rules and idempotency, and transactions are attributed to the person who approved the connection.
 

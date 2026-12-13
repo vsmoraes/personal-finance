@@ -86,6 +86,11 @@ export function Transactions() {
       categoryId: deferredFilters["categoryId"],
       minMinorUnits: minor(deferredFilters["min"]),
       maxMinorUnits: minor(deferredFilters["max"]),
+      // Amount bounds are in the Settings currency, so compare only amounts in it.
+      currencyCode:
+        (minor(deferredFilters["min"]) ?? minor(deferredFilters["max"]))
+          ? currency
+          : undefined,
       sort: deferredFilters["sort"] ?? "date",
       descending: deferredFilters["descending"] ?? "true",
       startDate: range.startDate,

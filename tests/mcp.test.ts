@@ -101,7 +101,7 @@ async function connect(options: {
   });
   expect(consent.statusCode, consent.body).toBe(200);
   expect(consent.body).toContain("Test Assistant");
-  expect(consent.body).toContain("Add and delete transactions");
+  expect(consent.body).toContain("Make changes");
   expect(String(consent.headers["content-security-policy"])).toContain(
     "form-action 'self' https://assistant.example",
   );
@@ -284,14 +284,37 @@ describe("assistant connectors", () => {
     ).tools.map((tool) => tool.name);
     expect(tools.sort()).toEqual([
       "add_transaction",
+      "apply_rules",
+      "confirm_import",
+      "copy_budgets",
+      "delete_budget",
+      "delete_category",
+      "delete_plan",
+      "delete_recurring_commitment",
+      "delete_rule",
       "delete_transaction",
       "get_budget_status",
+      "get_forecast",
       "get_summary",
+      "get_year_report",
+      "list_budgets",
       "list_categories",
+      "list_plans",
+      "list_recurring_commitments",
+      "list_rules",
+      "preview_import",
+      "preview_rules",
+      "recategorize_transactions",
+      "save_category",
+      "save_plan",
+      "save_recurring_commitment",
+      "save_rule",
       "search_transactions",
+      "set_budget",
+      "update_transaction",
     ]);
     const categories = await call(token, "list_categories");
-    expect(categories.content[0]?.text).toContain("Groceries (expense)");
+    expect(categories.content[0]?.text).toMatch(/Groceries \(expense/);
     const added = await call(token, "add_transaction", {
       amount: 12,
       category: "groceries",
@@ -366,7 +389,7 @@ describe("assistant connectors", () => {
       const attempt = await call(token, name, args);
       expect(attempt.isError).toBe(true);
       expect(attempt.content[0]?.text).toMatch(/can only read/);
-      expect(attempt.content[0]?.text).toMatch(/Add and delete transactions/);
+      expect(attempt.content[0]?.text).toMatch(/Make changes/);
     }
     const listed = await inject({
       url: "/api/v1/transactions",
@@ -484,6 +507,339 @@ describe("assistant connectors", () => {
     expect(text.structuredContent?.["matched"]).toBe(1);
     const capped = await call(token, "search_transactions", { limit: 500 });
     expect(capped.isError).toBeFalsy();
+  });
+
+  it("edits transactions and moves them between categories", async () => {
+    const { access_token: token } = await connect({ allowWrite: true });
+    const first = await call(token, "add_transaction", {
+      amount: 12,
+      category: "groceries",
+      merchant: "Mercadona",
+      date: "2026-03-14",
+    });
+    const id = (first.structuredContent?.["transaction"] as { id: string }).id;
+    const updated = await call(token, "update_transaction", {
+      id,
+      amount: "15,40",
+      merchant: "Mercadona Centro",
+    });
+    expect(updated.isError).toBeFalsy();
+    expect(updated.content[0]?.text).toMatch(/amount €12\.00 → €15\.40/);
+    expect(updated.content[0]?.text).toMatch(/Mercadona Centro/);
+    const second = await call(token, "add_transaction", { amount: 3 });
+    const otherId = (
+      second.structuredContent?.["transaction"] as { id: string }
+    ).id;
+    const moved = await call(token, "recategorize_transactions", {
+      ids: [id, otherId],
+      category: "Dining",
+    });
+    expect(moved.isError, moved.content[0]?.text).toBeFalsy();
+    const found = await call(token, "search_transactions", {
+      category: "dining",
+    });
+    expect(found.structuredContent?.["matched"]).toBe(2);
+    expect(
+      (await call(token, "update_transaction", { id: "missing", amount: 1 }))
+        .content[0]?.text,
+    ).toMatch(/Call search_transactions/);
+  });
+
+  it("creates, changes and archives categories", async () => {
+    const { access_token: token } = await connect({ allowWrite: true });
+    const created = await call(token, "save_category", {
+      name: "Board games",
+      type: "expense",
+      default_monthly_budget: 60,
+    });
+    expect(created.isError, created.content[0]?.text).toBeFalsy();
+    expect(created.content[0]?.text).toMatch(
+      /Created expense category Board games/,
+    );
+    expect(
+      (
+        await call(token, "save_category", {
+          name: "board games",
+          type: "expense",
+        })
+      ).content[0]?.text,
+    ).toMatch(/already exists/);
+    const renamed = await call(token, "save_category", {
+      category: "Board games",
+      name: "Tabletop",
+      default_monthly_budget: "none",
+    });
+    expect(renamed.content[0]?.text).toMatch(/Updated .*Tabletop/);
+    expect(renamed.content[0]?.text).not.toMatch(/default budget/);
+    const added = await call(token, "add_transaction", {
+      amount: 20,
+      category: "tabletop",
+    });
+    expect(added.isError).toBeFalsy();
+    const archived = await call(token, "delete_category", {
+      category: "Tabletop",
+    });
+    expect(archived.content[0]?.text).toMatch(/Archived/);
+    expect(
+      (
+        await call(token, "add_transaction", {
+          amount: 1,
+          category: "Tabletop",
+        })
+      ).content[0]?.text,
+    ).toMatch(/archived/);
+    const listed = await call(token, "list_categories", {
+      include_archived: true,
+    });
+    expect(listed.content[0]?.text).toMatch(/Tabletop \(expense, archived/);
+    const restored = await call(token, "save_category", {
+      category: "Tabletop",
+      archived: false,
+    });
+    expect(restored.content[0]?.text).not.toMatch(/archived/);
+  });
+
+  it("sets, lists, copies and deletes budgets", async () => {
+    const { access_token: token } = await connect({ allowWrite: true });
+    const ongoing = await call(token, "set_budget", {
+      category: "Groceries",
+      amount: 400,
+      start_month: "2026-01",
+    });
+    expect(ongoing.isError, ongoing.content[0]?.text).toBeFalsy();
+    expect(ongoing.content[0]?.text).toMatch(
+      /Set the Groceries budget to €400\.00 a month from January 2026 on/,
+    );
+    const single = await call(token, "set_budget", {
+      category: "groceries",
+      amount: 550,
+      start_month: "2026-12",
+      end_month: "2026-12",
+    });
+    expect(single.content[0]?.text).toMatch(/for December 2026 only/);
+    const changed = await call(token, "set_budget", {
+      category: "Groceries",
+      amount: 420,
+      start_month: "2026-01",
+    });
+    expect(changed.content[0]?.text).toMatch(/Changed .* €420\.00/);
+    const status = await call(token, "get_budget_status", {
+      year: 2026,
+      month: 12,
+    });
+    expect(status.content[0]?.text).toMatch(/Groceries: .* of €550\.00/);
+    await call(token, "copy_budgets", {
+      from_month: "2026-12",
+      to_months: ["2027-01"],
+    });
+    const listed = await call(token, "list_budgets", { category: "groceries" });
+    const budgets = listed.structuredContent?.["budgets"] as {
+      id: string;
+      startMonth: string;
+      amount: string;
+    }[];
+    expect(budgets.map((b) => [b.startMonth, b.amount])).toEqual([
+      ["2026-01", "€420.00"],
+      ["2026-12", "€550.00"],
+      ["2027-01", "€550.00"],
+    ]);
+    const december = budgets.find((b) => b.startMonth === "2026-12");
+    const removed = await call(token, "delete_budget", { id: december?.id });
+    expect(removed.content[0]?.text).toMatch(/Deleted the Groceries budget/);
+    await call(token, "save_category", {
+      name: "Gifts received",
+      type: "income",
+      budgeted: false,
+    });
+    expect(
+      (
+        await call(token, "set_budget", {
+          category: "Gifts received",
+          amount: 1,
+        })
+      ).content[0]?.text,
+    ).toMatch(/not set up for budgets/);
+    expect(
+      (
+        await call(token, "set_budget", {
+          category: "Groceries",
+          amount: 1,
+          start_month: "2026-05",
+          end_month: "2026-02",
+        })
+      ).content[0]?.text,
+    ).toMatch(/before the start month/);
+  });
+
+  it("manages recurring commitments and what-if plans, and forecasts with them", async () => {
+    const { access_token: token } = await connect({ allowWrite: true });
+    const rent = await call(token, "save_recurring_commitment", {
+      description: "Rent",
+      category: "Housing",
+      amount: 900,
+      start_month: "2026-01",
+    });
+    expect(rent.isError, rent.content[0]?.text).toBeFalsy();
+    const rentId = (rent.structuredContent?.["commitment"] as { id: string })
+      .id;
+    const yearly = await call(token, "save_recurring_commitment", {
+      id: rentId,
+      amount: 950,
+      every_months: 12,
+    });
+    expect(yearly.content[0]?.text).toMatch(/€950\.00 every year/);
+    expect(
+      (await call(token, "list_recurring_commitments")).content[0]?.text,
+    ).toMatch(/Rent: €950\.00 every year/);
+    const plan = await call(token, "save_plan", {
+      name: "Summer trip",
+      changes: [
+        { month: "2026-08", category: "Travel", amount: 1200, extra: true },
+      ],
+    });
+    expect(plan.isError, plan.content[0]?.text).toBeFalsy();
+    expect((await call(token, "list_plans")).content[0]?.text).toMatch(
+      /Summer trip .*2026-08 Travel €1,200\.00 extra/,
+    );
+    const forecast = await call(token, "get_forecast", {
+      year: 2026,
+      plan: "summer trip",
+    });
+    expect(forecast.isError, forecast.content[0]?.text).toBeFalsy();
+    expect(forecast.content[0]?.text).toMatch(/with plan Summer trip/);
+    expect((forecast.structuredContent?.["months"] as unknown[]).length).toBe(
+      12,
+    );
+    const report = await call(token, "get_year_report", { year: 2026 });
+    expect(report.isError).toBeFalsy();
+    expect(
+      (await call(token, "delete_plan", { plan: "Summer trip" })).content[0]
+        ?.text,
+    ).toMatch(/Deleted plan Summer trip/);
+    expect(
+      (await call(token, "delete_recurring_commitment", { id: rentId }))
+        .content[0]?.text,
+    ).toMatch(/Deleted Rent/);
+  });
+
+  it("adds rules, previews and applies them", async () => {
+    const { access_token: token } = await connect({ allowWrite: true });
+    await call(token, "add_transaction", {
+      amount: 30,
+      merchant: "Mercadona Sol",
+      date: "2026-03-02",
+    });
+    const rule = await call(token, "save_rule", {
+      name: "Mercadona",
+      category: "Groceries",
+      merchant_contains: "Mercadona",
+      min_amount: 10,
+    });
+    expect(rule.isError, rule.content[0]?.text).toBeFalsy();
+    expect(rule.content[0]?.text).toMatch(
+      /merchant contains "Mercadona" and amount at least €10\.00 → Groceries/,
+    );
+    expect((await call(token, "list_rules")).content[0]?.text).toMatch(
+      /Mercadona: /,
+    );
+    const preview = await call(token, "preview_rules", {
+      overwrite_manual: true,
+    });
+    expect(preview.content[0]?.text).toMatch(/would recategorise 1/);
+    expect(
+      (await call(token, "search_transactions", { category: "Groceries" }))
+        .structuredContent?.["matched"],
+    ).toBe(0);
+    const applied = await call(token, "apply_rules", {
+      overwrite_manual: true,
+    });
+    expect(applied.content[0]?.text).toMatch(/Recategorised 1/);
+    expect(
+      (await call(token, "search_transactions", { category: "Groceries" }))
+        .structuredContent?.["matched"],
+    ).toBe(1);
+    const ruleId = (rule.structuredContent?.["rule"] as { id: string }).id;
+    expect(
+      (await call(token, "delete_rule", { id: ruleId })).content[0]?.text,
+    ).toMatch(/Deleted rule Mercadona/);
+  });
+
+  it("imports a CSV after a preview", async () => {
+    const { access_token: token } = await connect({ allowWrite: true });
+    const csv =
+      'Fecha,Importe,Concepto\n14/03/2026,"-12,50",Mercadona\n15/03/2026,"2000,00",Nomina\n';
+    const headers = await call(token, "preview_import", {
+      csv,
+      source: "Test bank",
+    });
+    expect(headers.content[0]?.text).toMatch(/Fecha, Importe, Concepto/);
+    const preview = await call(token, "preview_import", {
+      csv,
+      source: "Test bank",
+      columns: { date: "Fecha", amount: "Importe", merchant: "Concepto" },
+      date_format: "dd/MM/yyyy",
+      decimal_separator: ",",
+    });
+    expect(preview.isError, preview.content[0]?.text).toBeFalsy();
+    expect(preview.content[0]?.text).toMatch(/2 rows ready/);
+    expect(preview.content[0]?.text).toMatch(/−€12\.50 · Mercadona/);
+    expect(
+      (await call(token, "search_transactions", { query: "Mercadona" }))
+        .structuredContent?.["matched"],
+    ).toBe(0);
+    const confirmed = await call(token, "confirm_import", {
+      id: preview.structuredContent?.["id"],
+    });
+    expect(confirmed.content[0]?.text).toMatch(/Imported 2 transactions/);
+    const bad = await call(token, "preview_import", {
+      csv,
+      source: "Test bank",
+      columns: { date: "Fecha", amount: "Importe" },
+    });
+    expect(bad.content[0]?.text).toMatch(/with errors/);
+    expect(bad.content[0]?.text).not.toMatch(/[A-Z]+_[A-Z]+/);
+  });
+
+  it("refuses every change on a read-only connection", async () => {
+    const { access_token: token } = await connect({ allowWrite: false });
+    const writes: [string, Record<string, unknown>][] = [
+      ["update_transaction", { id: "x", amount: 1 }],
+      ["recategorize_transactions", { ids: ["x"], category: "Groceries" }],
+      ["save_category", { name: "New", type: "expense" }],
+      ["delete_category", { category: "Groceries" }],
+      ["set_budget", { category: "Groceries", amount: 1 }],
+      ["delete_budget", { id: "x" }],
+      ["copy_budgets", { from_month: "2026-01", to_months: ["2026-02"] }],
+      ["save_recurring_commitment", { description: "Rent" }],
+      ["delete_recurring_commitment", { id: "x" }],
+      ["save_rule", { name: "x" }],
+      ["delete_rule", { id: "x" }],
+      ["apply_rules", {}],
+      ["save_plan", { name: "x" }],
+      ["delete_plan", { plan: "x" }],
+      ["preview_import", { csv: "a,b\n1,2", source: "x" }],
+      ["confirm_import", { id: "x" }],
+    ];
+    for (const [name, args] of writes) {
+      const response = await call(token, name, args);
+      expect(response.isError, name).toBe(true);
+      expect(response.content[0]?.text, name).toMatch(/can only read/);
+    }
+    for (const name of [
+      "list_budgets",
+      "list_recurring_commitments",
+      "list_rules",
+      "list_plans",
+      "preview_rules",
+      "get_forecast",
+      "get_year_report",
+    ]) {
+      const response = await call(token, name);
+      expect(
+        response.isError,
+        `${name}: ${response.content[0]?.text}`,
+      ).toBeFalsy();
+    }
   });
 
   it("reports an unexpected failure without leaking internals", async () => {
