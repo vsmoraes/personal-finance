@@ -354,23 +354,174 @@ describe("assistant connectors", () => {
     expect(listed.body).toContain("Voice Tester");
   });
 
-  it("gives read-only connections no write tools", async () => {
+  it("tells read-only connections how to get write access, and writes nothing", async () => {
     const { access_token: token, scope } = await connect({
       allowWrite: false,
     });
     expect(scope).toBe("finance:read");
-    const tools = (
-      (await rpc(token, "tools/list")).body.result as {
-        tools: { name: string }[];
-      }
-    ).tools.map((tool) => tool.name);
-    expect(tools).not.toContain("add_transaction");
-    expect(tools).not.toContain("delete_transaction");
-    const attempt = await rpc(token, "tools/call", {
+    for (const [name, args] of [
+      ["add_transaction", { amount: 1 }],
+      ["delete_transaction", { id: "anything" }],
+    ] as const) {
+      const attempt = await call(token, name, args);
+      expect(attempt.isError).toBe(true);
+      expect(attempt.content[0]?.text).toMatch(/can only read/);
+      expect(attempt.content[0]?.text).toMatch(/Add and delete transactions/);
+    }
+    const listed = await inject({
+      url: "/api/v1/transactions",
+      headers: { cookie: sessionCookie },
+    });
+    expect(listed.body).not.toContain("Voice Tester");
+  });
+
+  it("answers every input slip with a sentence, never a protocol error", async () => {
+    const { access_token: token } = await connect({ allowWrite: true });
+    const refused: [string, Record<string, unknown>, RegExp][] = [
+      ["add_transaction", { amount: 12, currency: "XYZ" }, /not a currency/],
+      ["add_transaction", { amount: 12, currency: "$" }, /several currencies/],
+      ["add_transaction", {}, /amount is required/],
+      ["add_transaction", { amount: -5 }, /more than zero/],
+      ["add_transaction", { amount: 0 }, /more than zero/],
+      ["add_transaction", { amount: 12.555 }, /at most 2 decimal places/],
+      ["add_transaction", { amount: 10.5, currency: "JPY" }, /no decimal/],
+      ["add_transaction", { amount: 1e21 }, /too large/],
+      ["add_transaction", { amount: 12, date: "13/12/2026" }, /YYYY-MM-DD/],
+      [
+        "add_transaction",
+        { amount: 12, date: "2026-02-30" },
+        /real calendar day/,
+      ],
+      ["add_transaction", { amount: 12, category: "nope" }, /list_categories/],
+      [
+        "add_transaction",
+        { amount: 12, type: "income", category: "Groceries" },
+        /expense category/,
+      ],
+      ["add_transaction", { amount: 12, type: "weird" }, /income" or "expense/],
+      ["add_transaction", { amount: 1, merchant: "x".repeat(300) }, /too long/],
+      ["delete_transaction", { id: "missing" }, /Nothing was deleted/],
+      ["delete_transaction", {}, /Give the ID/],
+      ["search_transactions", { start_date: "2026-13-01" }, /calendar day/],
+      [
+        "search_transactions",
+        { start_date: "2026-12-10", end_date: "2026-12-01" },
+        /Swap them/,
+      ],
+      ["search_transactions", { min_amount: 9, max_amount: 1 }, /Swap them/],
+      ["get_summary", { month: 13 }, /month must be/],
+      ["get_budget_status", { year: 1800 }, /year must be/],
+    ];
+    for (const [name, args, message] of refused) {
+      const response = await call(token, name, args);
+      const text = response.content[0]?.text ?? "";
+      expect(response.isError, `${name} ${JSON.stringify(args)}`).toBe(true);
+      expect(text, `${name} ${JSON.stringify(args)}`).toMatch(message);
+      expect(text).not.toMatch(/MCP error|-32602|validation|[A-Z]+_[A-Z]+/);
+      if (name === "add_transaction") expect(text).toMatch(/Nothing was saved/);
+    }
+    const listed = await inject({
+      url: "/api/v1/transactions",
+      headers: { cookie: sessionCookie },
+    });
+    expect(listed.body).not.toContain("Voice Tester");
+  });
+
+  it("accepts the loose values a voice request produces", async () => {
+    const { access_token: token } = await connect({ allowWrite: true });
+    const accepted: [Record<string, unknown>, RegExp][] = [
+      [{ amount: "12,50", currency: "eur" }, /€12\.50/],
+      [{ amount: 12, currency: "€" }, /€12\.00/],
+      [{ amount: "€8" }, /€8\.00/],
+      [{ amount: 10, currency: "reais" }, /R\$10\.00/],
+      [{ amount: 1000, currency: "jpy" }, /¥1,000/],
+      [{ amount: 3, type: "spending", category: "groceries" }, /Groceries/],
+      [{ amount: 4, include_in_budget: "no" }, /Added expense/],
+    ];
+    for (const [args, message] of accepted) {
+      const response = await call(token, "add_transaction", args);
+      expect(response.isError, JSON.stringify(args)).toBeFalsy();
+      expect(response.content[0]?.text).toMatch(message);
+    }
+    const yesterday = await call(token, "add_transaction", {
+      amount: 2,
+      date: "yesterday",
+    });
+    expect(yesterday.isError).toBeFalsy();
+    expect(yesterday.structuredContent?.["transaction"]).toMatchObject({
+      date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) as unknown,
+    });
+    const retried = await call(token, "add_transaction", {
+      amount: 5,
+      idempotency_key: "short",
+    });
+    const again = await call(token, "add_transaction", {
+      amount: 5,
+      idempotency_key: "short",
+    });
+    expect(again.structuredContent).toEqual(retried.structuredContent);
+  });
+
+  it("filters searches by amount in the user's currency or a named one", async () => {
+    const { access_token: token } = await connect({ allowWrite: true });
+    await call(token, "add_transaction", { amount: 60, merchant: "Big shop" });
+    await call(token, "add_transaction", { amount: 5, merchant: "Coffee" });
+    await call(token, "add_transaction", {
+      amount: 80,
+      currency: "USD",
+      merchant: "Dollar shop",
+    });
+    const euros = await call(token, "search_transactions", { min_amount: 50 });
+    expect(euros.isError).toBeFalsy();
+    expect(euros.structuredContent?.["matched"]).toBe(1);
+    expect(euros.content[0]?.text).toContain("Big shop");
+    const dollars = await call(token, "search_transactions", {
+      min_amount: "50",
+      currency: "usd",
+    });
+    expect(dollars.structuredContent?.["matched"]).toBe(1);
+    expect(dollars.content[0]?.text).toContain("Dollar shop");
+    const capped = await call(token, "search_transactions", { limit: 500 });
+    expect(capped.isError).toBeFalsy();
+  });
+
+  it("reports an unexpected failure without leaking internals", async () => {
+    const { financeServer } = await import("../apps/api/src/mcp.js");
+    const { Client } = await import(
+      "@modelcontextprotocol/sdk/client/index.js"
+    );
+    const { InMemoryTransport } = await import(
+      "@modelcontextprotocol/sdk/inMemory.js"
+    );
+    const broken = new Proxy(
+      {},
+      {
+        get: () => () =>
+          Promise.reject(new Error("SQLITE_IOERR: disk I/O at /var/data")),
+      },
+    ) as Parameters<typeof financeServer>[0];
+    const server = financeServer(broken, ["finance:read", "finance:write"]);
+    const client = new Client({ name: "test", version: "1.0.0" });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+    const read = (await client.callTool({
+      name: "get_summary",
+      arguments: {},
+    })) as {
+      isError?: boolean;
+      content: { text: string }[];
+    };
+    expect(read.isError).toBe(true);
+    expect(read.content[0]?.text).toMatch(/Try again in a moment/);
+    expect(read.content[0]?.text).not.toMatch(/SQLITE|var\/data/);
+    const write = (await client.callTool({
       name: "add_transaction",
       arguments: { amount: 1 },
-    });
-    expect(JSON.stringify(attempt.body)).toMatch(/not found|error/i);
+    })) as { isError?: boolean; content: { text: string }[] };
+    expect(write.content[0]?.text).toMatch(
+      /check whether the change went through/,
+    );
+    await client.close();
   });
 
   it("rotates refresh tokens, requires client secrets and revokes from Settings", async () => {

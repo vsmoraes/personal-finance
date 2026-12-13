@@ -22,7 +22,7 @@ The assistant then opens a sign-in window. Sign in with Google as usual, then ap
 | `add_transaction`     | write  | Records an expense or income; the category decides which. Accepts an optional `idempotency_key` so retries never create duplicates |
 | `delete_transaction`  | write  | Deletes one transaction by ID, for undoing a mistaken entry                                                                        |
 
-Write tools are only listed for connections approved with write access. The server's instructions ask assistants to read the details back and get confirmation before adding or deleting; the tools also carry MCP `readOnlyHint` and `destructiveHint` annotations so clients can prompt.
+Write tools are listed for every connection, but on a read-only connection they change nothing and explain how to reconnect with write access. The server's instructions ask assistants to read the details back and get confirmation before adding or deleting; the tools also carry MCP `readOnlyHint` and `destructiveHint` annotations so clients can prompt.
 
 Tools run through the same application layer as the web UI: the same validation, money rules and idempotency, and transactions are attributed to the person who approved the connection.
 
@@ -62,3 +62,11 @@ No new environment variables. `APP_ORIGIN` must be the public HTTPS address, bec
 | `POST /oauth/revoke`                              | Token revocation (RFC 7009)                                                   |
 | `GET /api/v1/connections`                         | Signed-in: the connector address and your approved assistants                 |
 | `DELETE /api/v1/connections/:id`                  | Signed-in: disconnect an assistant                                            |
+
+## Errors
+
+Every tool failure comes back as a normal tool result with `isError: true` and one plain sentence: what was wrong, how to fix it, and, for writes, whether anything changed ("Nothing was saved."). Assistants relay these instead of reporting a broken connector.
+
+- Tool schemas are deliberately loose (numbers as text, lowercase or symbol currencies, `today`/`yesterday`), and the values are checked inside the tool. Strict schemas would make the MCP SDK reject a slip with a protocol validation error, which assistants show as the connector failing.
+- Application error codes are mapped to sentences in `apps/api/src/mcp.ts`; unexpected errors are logged and returned without internal details.
+- If the database is unreachable while checking the token, `/mcp` answers 503 with a JSON-RPC error and `Retry-After`.

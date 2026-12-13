@@ -549,10 +549,9 @@ test("scrolling inside an open dropdown leaves the page where it is", async ({
       await page.waitForTimeout(100);
     }
     await page.waitForTimeout(300);
-    expect(
-      await page.evaluate(() => window.scrollY),
-      `dropdown ${index}`,
-    ).toBe(0);
+    expect(await page.evaluate(() => window.scrollY), `dropdown ${index}`).toBe(
+      0,
+    );
     await page.keyboard.press("Escape");
   }
 });
