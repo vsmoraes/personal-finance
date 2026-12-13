@@ -122,7 +122,7 @@ packages/contracts Generated Protobuf messages
 tests           Unit, integration, and Playwright tests
 ```
 
-The API composition root is [`apps/api/src/app.ts`](apps/api/src/app.ts). See the [architecture guide](docs/architecture.md), [API guide](docs/api.md), [OpenAPI document](docs/openapi.json), and [requirements](docs/REQUIREMENTS.md) for deeper reference.
+The API composition root is [`apps/api/src/app.ts`](apps/api/src/app.ts). See the [architecture guide](docs/architecture.md), [API guide](docs/api.md), [OpenAPI document](docs/openapi.json), [assistant connectors](docs/assistants.md), and [requirements](docs/REQUIREMENTS.md) for deeper reference.
 
 ## CI and releases
 

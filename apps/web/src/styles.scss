@@ -608,6 +608,37 @@ body {
   padding-top: 16px;
   border-top: 1px solid var(--ds-line);
 }
+.finance-copy-field {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+  .ant-input {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}
+.finance-steps-list {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--ds-muted);
+  li + li {
+    margin-top: 4px;
+  }
+}
+.finance-connection-mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--ds-accent-soft);
+  color: var(--ds-accent);
+  font-weight: 700;
+}
+.finance-connection-scopes {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
 .finance-rule-preview {
   display: grid;
   gap: 12px;

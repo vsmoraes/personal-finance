@@ -84,3 +84,76 @@ it("migrates libSQL, keeps the system profile, and shares attributed records", a
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it("stores assistant connections in libSQL with single-use codes and revocable grants", async () => {
+  const { tursoOAuth } = await import("../packages/database/src/oauth.js");
+  const directory = mkdtempSync(join(tmpdir(), "finance-libsql-oauth-"));
+  try {
+    const connection = await openTurso(
+      `file:${join(directory, "finance.db")}`,
+      "",
+    );
+    try {
+      const user = await tursoAuth(connection.client).findOrCreateUser({
+        sub: "carol",
+        name: "Carol",
+      });
+      const oauth = tursoOAuth(connection.client);
+      await oauth.createClient({
+        id: "client-1",
+        name: "Assistant",
+        redirectUris: ["https://assistant.example/cb"],
+        secretHash: "",
+        createdAt: new Date().toISOString(),
+      });
+      expect((await oauth.getClient("client-1"))?.redirectUris).toEqual([
+        "https://assistant.example/cb",
+      ]);
+      await oauth.createCode("code-hash", {
+        clientId: "client-1",
+        userId: user.id,
+        redirectUri: "https://assistant.example/cb",
+        codeChallenge: "challenge",
+        scope: "finance:read",
+        resource: "https://finance.example/mcp",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      });
+      expect((await oauth.takeCode("code-hash"))?.userId).toBe(user.id);
+      expect(await oauth.takeCode("code-hash")).toBeUndefined();
+      const grant = await oauth.upsertGrant(
+        "grant-1",
+        "client-1",
+        user.id,
+        "finance:read",
+      );
+      expect(
+        await oauth.upsertGrant(
+          "grant-2",
+          "client-1",
+          user.id,
+          "finance:read finance:write",
+        ),
+      ).toBe(grant);
+      await oauth.createToken(
+        "token-hash",
+        "access",
+        grant,
+        "finance:read finance:write",
+        new Date(Date.now() + 60_000).toISOString(),
+      );
+      expect((await oauth.findToken("token-hash", "access"))?.clientName).toBe(
+        "Assistant",
+      );
+      expect(await oauth.findToken("token-hash", "refresh")).toBeUndefined();
+      await oauth.touchGrant(grant);
+      expect((await oauth.listGrants(user.id))[0]?.lastUsedAt).toBeTruthy();
+      expect(await oauth.deleteGrant(grant, "someone-else")).toBe(false);
+      expect(await oauth.deleteGrant(grant, user.id)).toBe(true);
+      expect(await oauth.findToken("token-hash", "access")).toBeUndefined();
+    } finally {
+      connection.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

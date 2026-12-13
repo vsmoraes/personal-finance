@@ -1,0 +1,477 @@
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { InjectOptions } from "fastify";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { buildApp } from "../apps/api/src/app.js";
+
+const origin = "http://localhost:8080";
+const clientId = "test-web-client.apps.googleusercontent.com";
+const redirectUri = "https://assistant.example/oauth/callback";
+let context: Awaited<ReturnType<typeof buildApp>>;
+let directory: string;
+let sessionCookie = "";
+
+async function inject(options: InjectOptions) {
+  return context.app.inject(options);
+}
+const form = (values: Record<string, string>) =>
+  new URLSearchParams(values).toString();
+const formHeaders = { "content-type": "application/x-www-form-urlencoded" };
+
+beforeEach(async () => {
+  directory = mkdtempSync(join(tmpdir(), "finance-mcp-"));
+  context = await buildApp({
+    database: join(directory, "test.db"),
+    webRoot: join(directory, "missing"),
+    origin,
+    clientId,
+    verifyGoogle: () =>
+      Promise.resolve({
+        sub: "mcp-user",
+        aud: clientId,
+        iss: "https://accounts.google.com",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        name: "Voice Tester",
+      }),
+  });
+  const csrf = await inject({ url: "/api/v1/auth/csrf" });
+  const login = await inject({
+    method: "POST",
+    url: "/api/v1/auth/google",
+    headers: {
+      origin,
+      cookie: String(csrf.headers["set-cookie"]).split(";")[0] ?? "",
+      "x-csrf-token": (JSON.parse(csrf.body) as { csrfToken: string })
+        .csrfToken,
+    },
+    payload: { credential: "test" },
+  });
+  sessionCookie = String(login.headers["set-cookie"]).split(";")[0] ?? "";
+});
+afterEach(async () => {
+  await context.app.close();
+  rmSync(directory, { recursive: true, force: true });
+});
+
+/** Registers a client and walks the browser consent flow; returns tokens. */
+async function connect(options: {
+  allowWrite: boolean;
+  confidential?: boolean;
+}) {
+  const registered = await inject({
+    method: "POST",
+    url: "/oauth/register",
+    payload: {
+      client_name: "Test Assistant",
+      redirect_uris: [redirectUri],
+      token_endpoint_auth_method: options.confidential
+        ? "client_secret_post"
+        : "none",
+    },
+  });
+  expect(registered.statusCode, registered.body).toBe(201);
+  const client = JSON.parse(registered.body) as {
+    client_id: string;
+    client_secret?: string;
+  };
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: client.client_id,
+    redirect_uri: redirectUri,
+    state: "xyz",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    scope: "finance:read finance:write",
+    resource: `${origin}/mcp`,
+  });
+  const signedOut = await inject({ url: `/oauth/authorize?${query}` });
+  expect(signedOut.statusCode).toBe(302);
+  expect(signedOut.headers.location).toBe(
+    `/login?next=${encodeURIComponent(`/oauth/authorize?${query}`)}`,
+  );
+  const consent = await inject({
+    url: `/oauth/authorize?${query}`,
+    headers: { cookie: sessionCookie },
+  });
+  expect(consent.statusCode, consent.body).toBe(200);
+  expect(consent.body).toContain("Test Assistant");
+  expect(consent.body).toContain("Add and delete transactions");
+  expect(String(consent.headers["content-security-policy"])).toContain(
+    "form-action 'self' https://assistant.example",
+  );
+  const nonce = /name="consent" value="([^"]+)"/.exec(consent.body)?.[1] ?? "";
+  const consentCookie =
+    String(consent.headers["set-cookie"]).split(";")[0] ?? "";
+  const approved = await inject({
+    method: "POST",
+    url: "/oauth/authorize",
+    headers: {
+      ...formHeaders,
+      origin,
+      cookie: `${sessionCookie}; ${consentCookie}`,
+    },
+    payload: form({
+      ...Object.fromEntries(query.entries()),
+      consent: nonce,
+      decision: "approve",
+      ...(options.allowWrite ? { allow_write: "1" } : {}),
+    }),
+  });
+  expect(approved.statusCode, approved.body).toBe(303);
+  const location = new URL(String(approved.headers.location));
+  expect(location.origin + location.pathname).toBe(redirectUri);
+  expect(location.searchParams.get("state")).toBe("xyz");
+  expect(location.searchParams.get("iss")).toBe(origin);
+  const code = location.searchParams.get("code") ?? "";
+  const exchange = (verifierValue: string) =>
+    inject({
+      method: "POST",
+      url: "/oauth/token",
+      headers: formHeaders,
+      payload: form({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: redirectUri,
+        code_verifier: verifierValue,
+        client_id: client.client_id,
+        resource: `${origin}/mcp`,
+        ...(client.client_secret
+          ? { client_secret: client.client_secret }
+          : {}),
+      }),
+    });
+  const tokens = await exchange(verifier);
+  expect(tokens.statusCode, tokens.body).toBe(200);
+  expect(tokens.headers["cache-control"]).toBe("no-store");
+  // A code works once.
+  expect((await exchange(verifier)).statusCode).toBe(400);
+  return {
+    client,
+    ...(JSON.parse(tokens.body) as {
+      access_token: string;
+      refresh_token: string;
+      scope: string;
+    }),
+  };
+}
+
+let rpcId = 0;
+async function rpc(token: string, method: string, params: unknown = {}) {
+  const response = await inject({
+    method: "POST",
+    url: "/mcp",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2025-06-18",
+    },
+    payload: { jsonrpc: "2.0", id: ++rpcId, method, params },
+  });
+  return {
+    status: response.statusCode,
+    body: JSON.parse(response.body || "null") as Record<string, unknown> & {
+      result?: Record<string, unknown>;
+      error?: unknown;
+    },
+  };
+}
+async function call(
+  token: string,
+  name: string,
+  args: Record<string, unknown> = {},
+) {
+  const response = await rpc(token, "tools/call", { name, arguments: args });
+  expect(response.status).toBe(200);
+  return response.body.result as {
+    content: { type: string; text: string }[];
+    structuredContent?: Record<string, unknown>;
+    isError?: boolean;
+  };
+}
+
+describe("assistant connectors", () => {
+  it("publishes discovery metadata and challenges unauthenticated MCP calls", async () => {
+    const resource = JSON.parse(
+      (await inject({ url: "/.well-known/oauth-protected-resource/mcp" })).body,
+    ) as Record<string, unknown>;
+    expect(resource).toMatchObject({
+      resource: `${origin}/mcp`,
+      authorization_servers: [origin],
+    });
+    const server = JSON.parse(
+      (await inject({ url: "/.well-known/oauth-authorization-server" })).body,
+    ) as Record<string, unknown>;
+    expect(server).toMatchObject({
+      issuer: origin,
+      code_challenge_methods_supported: ["S256"],
+      registration_endpoint: `${origin}/oauth/register`,
+    });
+    const unauthenticated = await inject({
+      method: "POST",
+      url: "/mcp",
+      payload: { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    });
+    expect(unauthenticated.statusCode).toBe(401);
+    expect(unauthenticated.headers["www-authenticate"]).toContain(
+      `resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+    );
+    expect((await inject({ url: "/mcp" })).statusCode).toBe(405);
+  });
+
+  it("rejects unsafe registrations and authorization requests", async () => {
+    const bad = await inject({
+      method: "POST",
+      url: "/oauth/register",
+      payload: { client_name: "x", redirect_uris: ["http://evil.example/cb"] },
+    });
+    expect(bad.statusCode).toBe(400);
+    const registered = JSON.parse(
+      (
+        await inject({
+          method: "POST",
+          url: "/oauth/register",
+          payload: {
+            client_name: "x",
+            redirect_uris: [redirectUri],
+            token_endpoint_auth_method: "none",
+          },
+        })
+      ).body,
+    ) as { client_id: string };
+    const withoutPkce = await inject({
+      url: `/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: registered.client_id, redirect_uri: redirectUri, state: "s" })}`,
+      headers: { cookie: sessionCookie },
+    });
+    expect(withoutPkce.statusCode).toBe(302);
+    expect(String(withoutPkce.headers.location)).toContain(
+      "error=invalid_request",
+    );
+    const wrongRedirect = await inject({
+      url: `/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: registered.client_id, redirect_uri: "https://elsewhere.example/cb" })}`,
+      headers: { cookie: sessionCookie },
+    });
+    expect(wrongRedirect.statusCode).toBe(400);
+    const forged = await inject({
+      method: "POST",
+      url: "/oauth/authorize",
+      headers: { ...formHeaders, origin, cookie: sessionCookie },
+      payload: form({ client_id: registered.client_id, decision: "approve" }),
+    });
+    expect(forged.statusCode).toBe(400);
+    expect(forged.body).toContain("expired");
+  });
+
+  it("adds, finds, summarises and deletes transactions through MCP tools", async () => {
+    const { access_token: token, scope } = await connect({ allowWrite: true });
+    expect(scope).toBe("finance:read finance:write");
+    const initialized = await rpc(token, "initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "test", version: "1" },
+    });
+    expect(initialized.status).toBe(200);
+    const tools = (
+      (await rpc(token, "tools/list")).body.result as {
+        tools: { name: string }[];
+      }
+    ).tools.map((tool) => tool.name);
+    expect(tools.sort()).toEqual([
+      "add_transaction",
+      "delete_transaction",
+      "get_budget_status",
+      "get_summary",
+      "list_categories",
+      "search_transactions",
+    ]);
+    const categories = await call(token, "list_categories");
+    expect(categories.content[0]?.text).toContain("Groceries (expense)");
+    const added = await call(token, "add_transaction", {
+      amount: 12,
+      category: "groceries",
+      merchant: "Mercadona",
+      date: "2026-03-14",
+    });
+    expect(added.isError).toBeFalsy();
+    expect(added.content[0]?.text).toContain(
+      "Added expense of €12.00 at Mercadona in Groceries on 2026-03-14",
+    );
+    const id = (added.structuredContent?.["transaction"] as { id: string }).id;
+    const salary = await call(token, "add_transaction", {
+      amount: 3200,
+      category: "Salary",
+      date: "2026-03-01",
+      idempotency_key: "salary-march-2026",
+    });
+    expect(salary.content[0]?.text).toContain("Added income of €3,200.00");
+    // A retry with the same key does not create a second transaction.
+    await call(token, "add_transaction", {
+      amount: 3200,
+      category: "Salary",
+      date: "2026-03-01",
+      idempotency_key: "salary-march-2026",
+    });
+    const found = await call(token, "search_transactions", {
+      start_date: "2026-03-01",
+      end_date: "2026-03-31",
+    });
+    expect(found.content[0]?.text).toContain("2 matching transactions");
+    expect(found.content[1]?.text ?? found.content[0]?.text).toContain(
+      "income €3,200.00, expenses €12.00",
+    );
+    const summary = await call(token, "get_summary", {
+      year: 2026,
+      month: 3,
+    });
+    expect(summary.content[0]?.text).toContain(
+      "March 2026: income €3,200.00, expenses €12.00, net savings €3,188.00",
+    );
+    expect(summary.content[0]?.text).toContain("Groceries €12.00");
+    const budgets = await call(token, "get_budget_status", {
+      year: 2026,
+      month: 3,
+    });
+    expect(budgets.content[0]?.text).toContain("No budgets are set");
+    const unknown = await call(token, "add_transaction", {
+      amount: 5,
+      category: "Spaceships",
+    });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.content[0]?.text).toContain("list_categories");
+    const deleted = await call(token, "delete_transaction", { id });
+    expect(deleted.content[0]?.text).toContain("Deleted expense of €12.00");
+    // Transactions created by the assistant are attributed to the person who approved it.
+    const listed = await inject({
+      url: "/api/v1/transactions",
+      headers: { cookie: sessionCookie },
+    });
+    expect(listed.body).toContain("Voice Tester");
+  });
+
+  it("gives read-only connections no write tools", async () => {
+    const { access_token: token, scope } = await connect({
+      allowWrite: false,
+    });
+    expect(scope).toBe("finance:read");
+    const tools = (
+      (await rpc(token, "tools/list")).body.result as {
+        tools: { name: string }[];
+      }
+    ).tools.map((tool) => tool.name);
+    expect(tools).not.toContain("add_transaction");
+    expect(tools).not.toContain("delete_transaction");
+    const attempt = await rpc(token, "tools/call", {
+      name: "add_transaction",
+      arguments: { amount: 1 },
+    });
+    expect(JSON.stringify(attempt.body)).toMatch(/not found|error/i);
+  });
+
+  it("rotates refresh tokens, requires client secrets and revokes from Settings", async () => {
+    const connection = await connect({ allowWrite: true, confidential: true });
+    const refresh = (
+      token: string,
+      secret = connection.client.client_secret ?? "",
+    ) =>
+      inject({
+        method: "POST",
+        url: "/oauth/token",
+        headers: formHeaders,
+        payload: form({
+          grant_type: "refresh_token",
+          refresh_token: token,
+          client_id: connection.client.client_id,
+          client_secret: secret,
+        }),
+      });
+    expect((await refresh(connection.refresh_token, "wrong")).statusCode).toBe(
+      401,
+    );
+    const rotated = await refresh(connection.refresh_token);
+    expect(rotated.statusCode, rotated.body).toBe(200);
+    const next = JSON.parse(rotated.body) as {
+      access_token: string;
+      refresh_token: string;
+    };
+    expect((await refresh(connection.refresh_token)).statusCode).toBe(400);
+    expect((await rpc(next.access_token, "tools/list")).status).toBe(200);
+    const connections = JSON.parse(
+      (
+        await inject({
+          url: "/api/v1/connections",
+          headers: { cookie: sessionCookie },
+        })
+      ).body,
+    ) as {
+      mcpUrl: string;
+      connections: { id: string; clientName: string; lastUsedAt: string }[];
+    };
+    expect(connections.mcpUrl).toBe(`${origin}/mcp`);
+    expect(connections.connections).toHaveLength(1);
+    expect(connections.connections[0]?.clientName).toBe("Test Assistant");
+    expect(connections.connections[0]?.lastUsedAt).toBeTruthy();
+    const revoked = await inject({
+      method: "DELETE",
+      url: `/api/v1/connections/${connections.connections[0]?.id}`,
+      headers: { cookie: sessionCookie, origin },
+    });
+    expect(revoked.statusCode).toBe(204);
+    expect((await rpc(next.access_token, "tools/list")).status).toBe(401);
+    expect((await refresh(next.refresh_token)).statusCode).toBe(400);
+  });
+
+  it("returns the person to the assistant with an error when they cancel", async () => {
+    const registered = JSON.parse(
+      (
+        await inject({
+          method: "POST",
+          url: "/oauth/register",
+          payload: {
+            client_name: "Cancelled",
+            redirect_uris: [redirectUri],
+            token_endpoint_auth_method: "none",
+          },
+        })
+      ).body,
+    ) as { client_id: string };
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: registered.client_id,
+      redirect_uri: redirectUri,
+      state: "abc",
+      code_challenge: createHash("sha256")
+        .update("v".repeat(43))
+        .digest("base64url"),
+      code_challenge_method: "S256",
+    });
+    const consent = await inject({
+      url: `/oauth/authorize?${query}`,
+      headers: { cookie: sessionCookie },
+    });
+    const nonce =
+      /name="consent" value="([^"]+)"/.exec(consent.body)?.[1] ?? "";
+    const denied = await inject({
+      method: "POST",
+      url: "/oauth/authorize",
+      headers: {
+        ...formHeaders,
+        origin,
+        cookie: `${sessionCookie}; ${String(consent.headers["set-cookie"]).split(";")[0]}`,
+      },
+      payload: form({
+        ...Object.fromEntries(query.entries()),
+        consent: nonce,
+        decision: "deny",
+      }),
+    });
+    expect(denied.statusCode).toBe(303);
+    expect(String(denied.headers.location)).toContain("error=access_denied");
+    expect(String(denied.headers.location)).toContain("state=abc");
+  });
+});

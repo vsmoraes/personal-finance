@@ -51,6 +51,7 @@ export function openDatabase(filename: string) {
     [1, "0001_initial.sql"],
     [2, "0002_native_currency.sql"],
     [3, "0003_users.sql"],
+    [4, "0004_oauth.sql"],
   ] as const) {
     const migration = readFileSync(
       resolve("packages/database/migrations", filename),

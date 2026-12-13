@@ -23,6 +23,7 @@ import {
 } from "../../../packages/contracts/src/finance/v1/finance_pb.ts";
 import { Budgets } from "./features/budgets.tsx";
 import { Configuration } from "./features/configuration.tsx";
+import { Connections } from "./features/connections.tsx";
 import { type EntryDraft, EntryDrawer } from "./features/entry-drawer.tsx";
 import { Imports } from "./features/imports.tsx";
 import { Overview } from "./features/overview.tsx";
@@ -34,6 +35,7 @@ import {
   type AuthUser,
   currentSession,
   LoginPage,
+  safeNext,
   SignOutButton,
   UserPhoto,
 } from "./shared/auth.tsx";
@@ -58,6 +60,11 @@ export function App() {
   });
   if (session.isPending) return <Loading />;
   if (session.isError) return <LoginPage />;
+  // Already signed in on /login (for example on the way to an OAuth consent page).
+  if (window.location.pathname === "/login") {
+    window.location.replace(safeNext());
+    return <Loading />;
+  }
   return <AuthenticatedApp user={session.data.user} />;
 }
 
@@ -162,6 +169,7 @@ const settingsPaths = [
   "/recurring-commitments",
   "/categorization-rules",
   "/scenarios",
+  "/connections",
 ];
 const reportPaths = ["/reports", "/category-report"];
 
@@ -300,6 +308,7 @@ function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
           ))}
           <Route path="/imports" element={<Imports />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/connections" element={<Connections />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
@@ -400,6 +409,7 @@ function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
             ["/recurring-commitments", t("recurring-commitments")],
             ["/categorization-rules", t("categorization-rules")],
             ["/scenarios", t("scenarios")],
+            ["/connections", t("connectedApps")],
           ].map(([path, label]) => (
             <Link
               id={`mobile-more-link-${String(path).slice(1)}`}

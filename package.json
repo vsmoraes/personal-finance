@@ -18,7 +18,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run tests/auth.test.ts tests/turso-auth.test.ts tests/contracts.test.ts tests/currency-migration.test.ts tests/database-config.test.ts tests/demo-seed.test.ts tests/domain.test.ts tests/startup.test.ts tests/web.test.tsx",
     "test:ui-flows": "vitest run tests/ui-flows.test.tsx",
-    "test:integration": "vitest run tests/integration.test.ts",
+    "test:integration": "vitest run tests/integration.test.ts tests/mcp.test.ts",
     "test:e2e": "playwright test",
     "test:docker": "tsx scripts/docker-smoke.ts",
     "proto:lint": "buf lint",
@@ -38,6 +38,7 @@
     "@fastify/rate-limit": "11.2.0",
     "@fastify/static": "10.1.4",
     "@libsql/client": "0.18.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@tanstack/react-query": "5.103.1",
     "antd": "6.6.5",
     "better-sqlite3": "13.0.3",
@@ -52,7 +53,8 @@
     "react-hook-form": "7.88.0",
     "react-i18next": "16.2.4",
     "react-router": "8.4.0",
-    "recharts": "3.10.1"
+    "recharts": "3.10.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@bufbuild/buf": "1.57.2",

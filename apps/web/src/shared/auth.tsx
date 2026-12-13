@@ -63,6 +63,16 @@ export async function currentSession(): Promise<{ user: AuthUser }> {
   return { user: user as AuthUser };
 }
 
+/** Where to go after signing in: a same-origin path from ?next=, or the Overview. */
+export function safeNext(): string {
+  const next = new URLSearchParams(window.location.search).get("next") ?? "";
+  return next.startsWith("/") &&
+    !next.startsWith("//") &&
+    !next.startsWith("/\\")
+    ? next
+    : "/";
+}
+
 export function LoginPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -107,7 +117,13 @@ export function LoginPage() {
                     },
                     body: JSON.stringify({ credential: response.credential }),
                   });
-                  void navigate("/", { replace: true });
+                  const next = safeNext();
+                  // OAuth consent pages are served by the API, not the SPA.
+                  if (next.startsWith("/oauth/")) {
+                    window.location.assign(next);
+                    return;
+                  }
+                  void navigate(next, { replace: true });
                   await client.invalidateQueries();
                 } catch {
                   setError("loginFailed");

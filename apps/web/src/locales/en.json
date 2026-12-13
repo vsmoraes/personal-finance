@@ -447,5 +447,25 @@
     "bank": "Bank"
   },
   "budgetOn": "On budget",
-  "inBudgets": "In budgets"
+  "inBudgets": "In budgets",
+  "connectedApps": "Connected apps",
+  "connectionsDescription": "Let assistants such as Claude and ChatGPT read and add transactions, including by voice.",
+  "connectorAddress": "Connector address",
+  "connectorAddressHelp": "Add this address as a custom connector in your assistant. You'll be asked to sign in here and approve what it can do.",
+  "connectStepClaude": "Claude: Customize › Connectors › add a custom connector, then paste the address.",
+  "connectStepChatGpt": "ChatGPT (Business and Enterprise workspaces): Plugins › + › Add custom MCP server, paste the address and choose OAuth.",
+  "connectStepApprove": "Sign in with Google when asked and choose whether the assistant may add transactions.",
+  "copy": "Copy",
+  "copied": "Copied",
+  "noConnections": "No assistants connected",
+  "noConnectionsHelp": "Apps you approve appear here, and you can disconnect them at any time.",
+  "connectedOn": "Connected {{date}}",
+  "lastUsed": "last used {{date}}",
+  "never": "never",
+  "scopeRead": "Read",
+  "scopeWrite": "Add and delete",
+  "disconnect": "Disconnect",
+  "disconnectTitle": "Disconnect {{name}}?",
+  "disconnectHelp": "It loses access immediately. Transactions it added stay in your records.",
+  "connectionRevoked": "Disconnected"
 }

@@ -16,6 +16,10 @@ import { sqliteAuth, tursoAuth } from "../../../packages/database/src/auth.js";
 import type { DatabaseConfig } from "../../../packages/database/src/config.js";
 import * as tables from "../../../packages/database/src/index.js";
 import {
+  sqliteOAuth,
+  tursoOAuth,
+} from "../../../packages/database/src/oauth.js";
+import {
   createTursoAdapter,
   openTurso,
 } from "../../../packages/database/src/turso.js";
@@ -23,6 +27,8 @@ import { assert, DomainError } from "../../../packages/domain/src/money.js";
 import { registerRoutes } from "./adapters/http/routes.js";
 import { csvAdapter } from "./adapters/import/csv.js";
 import { type GoogleVerifier, googleVerifier, registerAuth } from "./auth.js";
+import { registerMcp } from "./mcp.js";
+import { registerOAuth } from "./oauth.js";
 export async function buildApp(
   options: {
     database?: string;
@@ -109,7 +115,10 @@ export async function buildApp(
   await app.register(rateLimit, {
     max: 1200,
     timeWindow: "1 minute",
-    allowList: (request) => !request.url.startsWith("/api/"),
+    allowList: (request) =>
+      !["/api/", "/oauth/", "/mcp"].some((prefix) =>
+        request.url.startsWith(prefix),
+      ),
   });
   app.addHook("onRequest", async (request, reply) => {
     reply.header("x-request-id", request.id);
@@ -183,8 +192,7 @@ export async function buildApp(
     secure: origins[0]?.startsWith("https://") ?? false,
     verify: options.verifyGoogle ?? googleVerifier(clientId),
   });
-  function finance(request: FastifyRequest) {
-    const userId = auth.userId(request);
+  function financeFor(userId: string) {
     return new FinanceApplication(
       "sqlite" in store
         ? createSqliteAdapter(store, userId)
@@ -197,7 +205,20 @@ export async function buildApp(
       csvAdapter,
     );
   }
+  const finance = (request: FastifyRequest) => financeFor(auth.userId(request));
   registerRoutes(app, finance);
+  // Assistant connectors (Claude, ChatGPT): OAuth sign-in plus an MCP endpoint.
+  const oauth = registerOAuth(app, {
+    database: "sqlite" in store ? sqliteOAuth(store) : tursoOAuth(store.client),
+    origin: origins[0] ?? "http://localhost:8080",
+    secure: origins[0]?.startsWith("https://") ?? false,
+    user: (request) => auth.user(request),
+  });
+  registerMcp(app, {
+    verify: (header) => oauth.verify(header),
+    resourceMetadataUrl: oauth.resourceMetadataUrl,
+    finance: financeFor,
+  });
   const webRoot = options.webRoot ?? resolve("apps/web/dist");
   if (existsSync(webRoot)) {
     await app.register(staticPlugin, { root: webRoot });
