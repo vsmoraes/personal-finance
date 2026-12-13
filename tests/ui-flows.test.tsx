@@ -652,7 +652,7 @@ it("shows the connector address and disconnects an approved assistant", async ()
   expect(
     (document.getElementById("connections-mcp-url") as HTMLInputElement).value,
   ).toBe(`${origin}/mcp`);
-  expect(screen.getByText("Add and delete")).toBeVisible();
+  expect(screen.getByText("Make changes")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /Disconnect/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
   await screen.findByText("No assistants connected");

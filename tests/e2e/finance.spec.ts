@@ -68,7 +68,8 @@ async function openNewTransaction(page: Page) {
 
 /** Create and edit forms open in one sheet with an opaque surface and visible actions. */
 async function expectSheet(page: Page) {
-  const surface = page.locator(".finance-entry-sheet");
+  // Only the open sheet: a previous one may still be animating closed.
+  const surface = page.locator(".ant-drawer-open .finance-entry-sheet");
   await expect(surface).toBeVisible();
   const background = await surface.evaluate(
     (element) => getComputedStyle(element).backgroundColor,
@@ -188,6 +189,8 @@ test("transaction filters live in the URL and the list loads more on demand", as
       prefix,
     );
     await page.locator("#transaction-filter-min").fill("5");
+    // Every seeded row is €1, so a €5 minimum must leave none.
+    await expect(page.locator(".finance-transaction")).toHaveCount(0);
     await expect(page.locator("#transaction-clear-filters")).toBeVisible();
     await page.locator("#transaction-clear-filters").click();
     await expect(page.locator("#transaction-filter-search")).toHaveValue("");
@@ -554,4 +557,47 @@ test("scrolling inside an open dropdown leaves the page where it is", async ({
     );
     await page.keyboard.press("Escape");
   }
+});
+
+test("a rule with amount limits saves them in the Settings currency", async ({
+  page,
+  request,
+}) => {
+  const name = `rule-amount-${crypto.randomUUID()}`;
+  await page.goto("/categorization-rules");
+  await page.locator("#categorization-rules-create-button").click();
+  await page.locator("#categoryId").fill("Groceries");
+  await page.keyboard.press("Enter");
+  await page.locator("#name").fill(name);
+  await page.locator("#counterpartyContains").fill("Mercadona");
+  await page.locator("#minAmount").fill("10.50");
+  await page.locator("#maxAmount").fill("200");
+  await page.locator("#categorization-rules-form-save").click();
+  await expect(
+    page.locator(".ant-drawer-open .finance-entry-sheet"),
+  ).toHaveCount(0);
+  const rules = (
+    (await (await request.get("/api/v1/categorization-rules")).json()) as {
+      rules: {
+        id: string;
+        name: string;
+        minMinorUnits?: string;
+        maxMinorUnits?: string;
+        currencyCode?: string;
+        version: number;
+      }[];
+    }
+  ).rules;
+  const rule = rules.find((candidate) => candidate.name === name);
+  expect(rule).toMatchObject({
+    minMinorUnits: "1050",
+    maxMinorUnits: "20000",
+    currencyCode: "EUR",
+  });
+  await page.reload();
+  await page.locator("#categorization-rules-search").fill(name);
+  await page.locator(`#categorization-rules-row-${rule?.id}`).click();
+  await expect(page.locator("#minAmount")).toHaveValue("10.50");
+  await page.locator("#entry-delete-button").click();
+  await page.locator("#categorization-rules-delete-confirm").click();
 });

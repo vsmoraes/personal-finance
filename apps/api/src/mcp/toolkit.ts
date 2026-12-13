@@ -151,7 +151,7 @@ export function toolkit(
   const canWrite = granted.includes(scopes.write);
   const readOnly = () =>
     failure(
-      'This connection can only read. To make changes, disconnect Personal Finance in the assistant\'s connector settings, connect again and tick "Add and delete transactions" on the approval page.',
+      'This connection can only read. To make changes, disconnect Personal Finance in the assistant\'s connector settings, connect again and tick "Make changes" on the approval page.',
     );
   const reads = (action: () => Promise<CallToolResult>) => run(action, { log });
   const writes = (

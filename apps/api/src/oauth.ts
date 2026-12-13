@@ -305,10 +305,10 @@ export function registerOAuth(
         ${hidden("resource", resource)}
         ${hidden("consent", nonce)}
         <ul class="scopes">
-          <li><span class="check">✓</span><div><strong>Read your finances</strong><small>Transactions, categories, budgets and reports.</small></div></li>
+          <li><span class="check">✓</span><div><strong>Read your finances</strong><small>Transactions, categories, budgets, rules, plans and reports.</small></div></li>
           ${
             asksWrite
-              ? `<li><label><input type="checkbox" name="allow_write" value="1" checked><div><strong>Add and delete transactions</strong><small>The assistant should confirm with you before it changes anything.</small></div></label></li>`
+              ? `<li><label><input type="checkbox" name="allow_write" value="1" checked><div><strong>Make changes</strong><small>Add, edit and delete transactions, categories, budgets, rules and plans, and import files. Settings stay off-limits. The assistant should confirm with you before it changes anything.</small></div></label></li>`
               : ""
           }
         </ul>

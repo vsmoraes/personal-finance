@@ -112,8 +112,8 @@ function fields(
         { key: "counterpartyContains" },
         { key: "noteContains" },
         { key: "importSourceContains" },
-        { key: "minMinorUnits", type: "number" },
-        { key: "maxMinorUnits", type: "number" },
+        { key: "minAmount", type: "decimal" },
+        { key: "maxAmount", type: "decimal" },
         {
           key: "budgetControl",
           options: [
@@ -184,8 +184,8 @@ export function EntityForm({
     counterpartyContains: "",
     noteContains: "",
     importSourceContains: "",
-    minMinorUnits: "",
-    maxMinorUnits: "",
+    minAmount: "",
+    maxAmount: "",
     currencyCode: "",
     budgetControl: "keep",
     continueMatching: false,
@@ -214,6 +214,14 @@ export function EntityForm({
         entity.amount.minorUnits,
         entity.amount.currencyCode,
       );
+    }
+    if (entity.$typeName === "finance.v1.CategorizationRule") {
+      // Amount bounds are stored in minor units of the rule's currency.
+      const currency = entity.currencyCode || defaultCurrency;
+      const bound = (minor: bigint | undefined) =>
+        minor === undefined ? "" : decimalAmount(minor, currency);
+      initial["minAmount"] = bound(entity.minMinorUnits);
+      initial["maxAmount"] = bound(entity.maxMinorUnits);
     }
     if (entity.$typeName === "finance.v1.CategorizationRule")
       initial["budgetControl"] =
@@ -299,12 +307,25 @@ export function EntityForm({
             counterpartyContains: s("counterpartyContains"),
             noteContains: s("noteContains"),
             importSourceContains: s("importSourceContains"),
-            currencyCode: "",
-            ...(s("minMinorUnits")
-              ? { minMinorUnits: s("minMinorUnits") }
+            // Amount bounds are in the Settings currency, which the server
+            // requires whenever a bound is set.
+            currencyCode:
+              s("minAmount") || s("maxAmount") ? defaultCurrency : "",
+            ...(s("minAmount")
+              ? {
+                  minMinorUnits: parseAmount(
+                    s("minAmount"),
+                    defaultCurrency,
+                  ).toString(),
+                }
               : {}),
-            ...(s("maxMinorUnits")
-              ? { maxMinorUnits: s("maxMinorUnits") }
+            ...(s("maxAmount")
+              ? {
+                  maxMinorUnits: parseAmount(
+                    s("maxAmount"),
+                    defaultCurrency,
+                  ).toString(),
+                }
               : {}),
             ...(s("budgetControl") === "keep"
               ? {}

@@ -1,15 +1,15 @@
 # Assistant connectors (Claude, ChatGPT)
 
-Personal Finance exposes a [Model Context Protocol](https://modelcontextprotocol.io) server so assistants such as Claude and ChatGPT can read and add transactions for you, including from their voice modes. For example: "I spent €12 at Mercadona on groceries", "How much did I spend on dining in November?", "Am I over budget this month?"
+Personal Finance exposes a [Model Context Protocol](https://modelcontextprotocol.io) server so assistants such as Claude and ChatGPT can read and manage your finances for you, including from their voice modes. For example: "I spent €12 at Mercadona on groceries", "How much did I spend on dining in November?", "Am I over budget this month?", "Set my groceries budget to €400 from next month."
 
 ## Connect an assistant
 
 The connector address is `<APP_ORIGIN>/mcp`, for example `https://personal-finance-henna-six.vercel.app/mcp`. Settings › Connected apps shows it with a copy button.
 
-- **Claude:** Customize › Connectors, add a custom connector and paste the address. Claude calls the server from Anthropic's cloud, so the app must be reachable on the public internet.
-- **ChatGPT:** Plugins › + › Add custom MCP server, paste the address and choose OAuth. Custom MCP servers are available to ChatGPT Business and Enterprise/Edu workspaces.
+- **Claude:** Plugins › add a custom connector and paste the address. Claude calls the server from Anthropic's cloud, so the app must be reachable on the public internet.
+- **ChatGPT:** on Plus or Pro, first turn on Developer mode (Settings › Security and login); Business, Enterprise and Edu workspaces need an admin to allow custom MCP connectors. Then Plugins › + › add a custom MCP server, paste the address and choose OAuth.
 
-The assistant then opens a sign-in window. Sign in with Google as usual, then approve access. Reading is always included; adding and deleting transactions is a checkbox you can leave off. Settings › Connected apps lists every approved assistant with when it was last used, and **Disconnect** revokes it immediately.
+The assistant then opens a sign-in window. Sign in with Google as usual, then approve access. Reading is always included; making changes is a checkbox you can leave off. Settings › Connected apps lists every approved assistant with when it was last used, and **Disconnect** revokes it immediately.
 
 ## Tools
 

@@ -101,7 +101,7 @@ async function connect(options: {
   });
   expect(consent.statusCode, consent.body).toBe(200);
   expect(consent.body).toContain("Test Assistant");
-  expect(consent.body).toContain("Add and delete transactions");
+  expect(consent.body).toContain("Make changes");
   expect(String(consent.headers["content-security-policy"])).toContain(
     "form-action 'self' https://assistant.example",
   );
@@ -389,7 +389,7 @@ describe("assistant connectors", () => {
       const attempt = await call(token, name, args);
       expect(attempt.isError).toBe(true);
       expect(attempt.content[0]?.text).toMatch(/can only read/);
-      expect(attempt.content[0]?.text).toMatch(/Add and delete transactions/);
+      expect(attempt.content[0]?.text).toMatch(/Make changes/);
     }
     const listed = await inject({
       url: "/api/v1/transactions",
