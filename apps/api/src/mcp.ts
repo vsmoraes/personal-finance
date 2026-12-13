@@ -1,21 +1,29 @@
 import { randomUUID } from "node:crypto";
 
-import { create } from "@bufbuild/protobuf";
+import { clone, create } from "@bufbuild/protobuf";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import type { FinanceUseCases } from "../../../packages/application/src/finance-use-cases.js";
 import * as p from "../../../packages/contracts/src/finance/v1/finance_pb.js";
-import { dateString, parseDate } from "../../../packages/domain/src/finance.js";
+import { parseDate } from "../../../packages/domain/src/finance.js";
+import { money, parseAmount } from "../../../packages/domain/src/money.js";
+import { registerBudgetTools } from "./mcp/budgets.js";
+import { registerCategoryTools } from "./mcp/categories.js";
+import { registerImportTools } from "./mcp/imports.js";
+import { registerPlanTools } from "./mcp/plans.js";
+import { registerRecurringTools } from "./mcp/recurring.js";
+import { registerRuleTools } from "./mcp/rules.js";
 import {
-  DomainError,
-  formatMoney,
-  money,
-  parseAmount,
-} from "../../../packages/domain/src/money.js";
+  categoryLabel,
+  failure,
+  result,
+  toolkit,
+  typeInput,
+  typeName,
+} from "./mcp/toolkit.js";
 import {
   amountInput,
   booleanInput,
@@ -23,11 +31,10 @@ import {
   dayInput,
   filterAmountInput,
   idempotencyInput,
-  InputProblem,
   textInput,
   wholeInput,
 } from "./mcp-input.js";
-import { scopes, type TokenIdentity } from "./oauth.js";
+import type { TokenIdentity } from "./oauth.js";
 
 /**
  * Model Context Protocol endpoint for assistants such as Claude and ChatGPT.
@@ -109,111 +116,6 @@ export function registerMcp(
     });
 }
 
-const typeName = (type: p.TransactionType) =>
-  type === p.TransactionType.INCOME ? "income" : "expense";
-/** Built-in categories have a slug and no stored name; "phone-internet" → "Phone internet". */
-const categoryLabel = (category: p.Category | undefined) =>
-  category
-    ? category.name ||
-      category.slug
-        .replace(/-/g, " ")
-        .replace(/^./, (letter) => letter.toUpperCase())
-    : "Unknown";
-const normalize = (value: string) =>
-  value
-    .toLocaleLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9]+/g, "");
-
-/** "income" or "expense" from loose text; undefined when blank. */
-function typeInput(value: string | undefined) {
-  const raw = (value ?? "").trim().toLowerCase();
-  if (!raw) return undefined;
-  if (["income", "incoming", "earning", "earnings", "credit"].includes(raw))
-    return "income";
-  if (
-    ["expense", "expenses", "spending", "spend", "debit", "outgoing"].includes(
-      raw,
-    )
-  )
-    return "expense";
-  throw new InputProblem(
-    `The type must be "income" or "expense", not "${value}".`,
-  );
-}
-
-function result(text: string, data: Record<string, unknown>): CallToolResult {
-  return {
-    content: [{ type: "text", text }],
-    structuredContent: data,
-  };
-}
-function failure(text: string): CallToolResult {
-  return { content: [{ type: "text", text }], isError: true };
-}
-
-/** What each application error means for the person, and what to do next. */
-const domainMessages: Record<string, string> = {
-  INVALID_AMOUNT:
-    "The amount is not valid for this currency. Use a number above zero with no more decimal places than the currency allows.",
-  INVALID_CURRENCY:
-    "That is not a currency this app knows. Use a three-letter ISO code such as EUR, USD or GBP.",
-  CURRENCY_REQUIRED: "Say which currency the amount is in.",
-  INVALID_DATE: "The date is not valid. Use YYYY-MM-DD.",
-  INVALID_TYPE: "The type must be income or expense.",
-  INVALID_INPUT: "Some of the details are not valid. Check them and try again.",
-  CATEGORY_ARCHIVED:
-    "That category is archived. Call list_categories and pick an active one.",
-  CATEGORY_NOT_FOUND:
-    "That category no longer exists. Call list_categories to see the options.",
-  CATEGORY_TYPE_MISMATCH:
-    "That category is for the other type (income or expense). Call list_categories and pick one that matches.",
-  NOT_FOUND:
-    "No transaction has that ID. It may already be deleted; use search_transactions to find it.",
-  CONFLICT:
-    "The transaction changed in the meantime. Search for it again, then retry.",
-  IDEMPOTENCY_CONFLICT:
-    "That idempotency key was already used for a different transaction. Leave idempotency_key out, or use a new one.",
-  DATABASE_BUSY: "Personal Finance is busy right now. Try again in a moment.",
-  SETTINGS_MISSING:
-    "Personal Finance is not set up yet. Open the app once in a browser, then try again.",
-};
-
-/**
- * Runs a tool and turns every failure into a tool result the assistant can
- * explain, so no error ever reaches the assistant as a protocol failure.
- */
-async function run(
-  action: () => Promise<CallToolResult>,
-  options: {
-    log?: FastifyBaseLogger | undefined;
-    /** Said after a failed write, for example "Nothing was saved." */
-    unchanged?: string;
-  } = {},
-): Promise<CallToolResult> {
-  const unsaved = options.unchanged ? ` ${options.unchanged}` : "";
-  try {
-    return await action();
-  } catch (error) {
-    if (error instanceof InputProblem) return failure(error.message + unsaved);
-    if (error instanceof DomainError) {
-      const message =
-        domainMessages[error.code] ??
-        "Personal Finance could not do that with these details. Check them and try again.";
-      if (error.status >= 500)
-        options.log?.error({ code: error.code }, "MCP tool failed");
-      return failure(message + unsaved);
-    }
-    options.log?.error({ err: error }, "MCP tool failed");
-    return failure(
-      options.unchanged
-        ? "Something went wrong inside Personal Finance. Before trying again, use search_transactions to check whether the change went through."
-        : "Something went wrong inside Personal Finance. Try again in a moment.",
-    );
-  }
-}
-
 export function financeServer(
   finance: FinanceUseCases,
   granted: string[],
@@ -223,105 +125,63 @@ export function financeServer(
     { name: "personal-finance", version: "1.0.0" },
     {
       instructions:
-        "Personal Finance keeps the user's income, expenses, categories and monthly budgets. Every amount is in the user's own currency (shown in each tool result); the app does not record or convert other currencies, so if the user names another currency, ask them for the amount in theirs. Call list_categories before add_transaction when unsure which category fits. Before add_transaction or delete_transaction, repeat the amount, category, merchant and date back to the user and wait for them to confirm. When a tool returns an error, the message says what was wrong and whether anything changed: fix the input and try again if the fix is clear, otherwise tell the user in plain words and ask. Never repeat a failed add_transaction without checking search_transactions first unless the message says nothing was saved.",
+        "Personal Finance keeps the user's transactions, categories, budgets, recurring commitments, categorization rules and what-if plans, and reports on them. Everything except Settings can be read and changed with these tools. Every amount is in the user's own currency (shown in each tool result); the app does not record or convert other currencies, so if the user names another currency, ask them for the amount in theirs. Look things up before changing them: list_categories, search_transactions, list_budgets, list_recurring_commitments, list_rules and list_plans return the IDs the other tools need. Before any tool that adds, changes or deletes something, repeat what will change back to the user and wait for them to confirm. When a tool returns an error, the message says what was wrong and whether anything changed: fix the input and try again if the fix is clear, otherwise tell the user in plain words and ask. Never repeat a failed add_transaction without checking search_transactions first unless the message says nothing was saved.",
     },
   );
-  const canWrite = granted.includes(scopes.write);
-  const readOnly = () =>
-    failure(
-      'This connection can only read. To add or delete transactions, disconnect Personal Finance in the assistant\'s connector settings, connect again and tick "Add and delete transactions" on the approval page.',
-    );
-  const reads = (action: () => Promise<CallToolResult>) => run(action, { log });
-  const writes = (
-    action: () => Promise<CallToolResult>,
-    unchanged = "Nothing was saved.",
-  ) =>
-    canWrite ? run(action, { log, unchanged }) : Promise.resolve(readOnly());
-  const context = async () => {
-    const [settings, categories] = await Promise.all([
-      finance.settings(),
-      finance.list("categories"),
-    ]);
-    const currency = settings.defaultCurrency || "EUR";
-    const today = new Intl.DateTimeFormat("en-CA", {
-      timeZone: settings.timezone || "UTC",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date());
-    const show = (minor: bigint, code = currency) =>
-      formatMoney(minor, code, "en");
-    return { settings, categories, currency, today, show };
-  };
-  const findCategory = (categories: p.Category[], wanted: string) => {
-    const key = normalize(wanted);
-    return categories.find(
-      (category) =>
-        category.id === wanted ||
-        normalize(category.slug) === key ||
-        normalize(categoryLabel(category)) === key,
-    );
-  };
-  const describe = (
-    transaction: p.Transaction,
-    categories: p.Category[],
-    show: (minor: bigint, code?: string) => string,
-  ) => ({
-    id: transaction.id,
-    date: dateString(transaction.date),
-    type: typeName(transaction.type),
-    amount: show(
-      transaction.amount?.minorUnits ?? 0n,
-      transaction.amount?.currencyCode,
-    ),
-    category: categoryLabel(
-      categories.find((category) => category.id === transaction.categoryId),
-    ),
-    merchant: transaction.counterparty,
-    note: transaction.note,
-  });
-  // Loose schemas: values are checked in the tool, so a slip comes back as a
-  // sentence instead of a protocol validation error.
-  const looseNumber = z.union([z.number(), z.string()]).optional();
-  const period = {
-    year: looseNumber.describe("Calendar year. Defaults to the current year."),
-    month: looseNumber.describe("Month 1–12. Omit for the whole year."),
-  };
-  const periodInput = (
-    input: {
-      year?: number | string | undefined;
-      month?: number | string | undefined;
-    },
-    today: string,
-  ) => ({
-    year:
-      wholeInput(input.year, "year", 1900, 9999) ?? Number(today.slice(0, 4)),
-    // Month 0 is how some callers say "the whole year".
-    month: wholeInput(input.month, "month", 0, 12),
-  });
+  const kit = toolkit(finance, granted, log);
+  const {
+    reads,
+    writes,
+    context,
+    findCategory,
+    describe,
+    looseNumber,
+    period,
+    periodInput,
+  } = kit;
 
   server.registerTool(
     "list_categories",
     {
       title: "List categories",
       description:
-        "Lists the income and expense categories, with the ID to pass to other tools.",
+        "Lists the income and expense categories, with each one's default monthly budget and the ID to pass to other tools.",
+      inputSchema: {
+        include_archived: z
+          .union([z.boolean(), z.string()])
+          .optional()
+          .describe("Also list archived categories."),
+      },
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    () =>
+    (input) =>
       reads(async () => {
-        const { categories } = await context();
+        const { categories, currency, show } = await context();
         const active = categories
-          .filter((category) => !category.archived)
+          .filter(
+            (category) =>
+              !category.archived ||
+              booleanInput(input.include_archived) === true,
+          )
           .sort((a, b) => a.type - b.type || a.position - b.position)
           .map((category) => ({
             id: category.id,
             name: categoryLabel(category),
             type: typeName(category.type),
             budgeted: category.budgetable,
+            archived: category.archived,
+            defaultMonthlyBudget:
+              category.defaultBudget?.currencyCode === currency
+                ? show(category.defaultBudget.minorUnits)
+                : null,
           }));
         return result(
-          active.map((c) => `${c.name} (${c.type}) — id ${c.id}`).join("\n"),
+          active
+            .map(
+              (c) =>
+                `${c.name} (${c.type}${c.archived ? ", archived" : ""}${c.defaultMonthlyBudget ? `, ${c.defaultMonthlyBudget} a month` : ""}) — id ${c.id}`,
+            )
+            .join("\n"),
           { categories: active },
         );
       }),
@@ -716,5 +576,142 @@ export function financeServer(
         }, "Nothing was deleted."),
     );
   }
+  server.registerTool(
+    "update_transaction",
+    {
+      title: "Update a transaction",
+      description:
+        "Changes a transaction found with search_transactions: amount, category, merchant, date, note or whether it counts toward the budget. Only the fields given change. Confirm the change with the user first.",
+      inputSchema: {
+        id: z
+          .string()
+          .optional()
+          .describe("The transaction ID, from search_transactions."),
+        amount: z
+          .union([z.number(), z.string()])
+          .optional()
+          .describe("New amount in the user's currency."),
+        category: z.string().optional().describe("New category ID or name."),
+        merchant: z.string().optional(),
+        date: z.string().optional().describe("New date, YYYY-MM-DD."),
+        note: z.string().optional(),
+        include_in_budget: z.union([z.boolean(), z.string()]).optional(),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (input) =>
+      writes(async () => {
+        const { categories, currency, today, show } = await context();
+        const old = await kit.requireRecord(
+          "transactions",
+          input.id,
+          "search_transactions",
+        );
+        const next = clone(p.TransactionSchema, old);
+        if (input.category?.trim()) {
+          const category = kit.requireCategory(categories, input.category, {
+            active: true,
+          });
+          next.categoryId = category.id;
+          next.type = category.type;
+        }
+        if (input.amount !== undefined && input.amount !== "") {
+          // Same rule as adding: the amount is in the currency from Settings.
+          next.amount = money(
+            parseAmount(amountInput(input.amount, currency), currency),
+            currency,
+          );
+        }
+        const date = dayInput(input.date, today);
+        if (date) next.date = parseDate(date);
+        if (input.merchant !== undefined)
+          next.counterparty = textInput(input.merchant, "merchant", 250);
+        if (input.note !== undefined)
+          next.note = textInput(input.note, "note", 4000);
+        const budget = booleanInput(input.include_in_budget);
+        if (budget !== undefined) next.includeInBudget = budget;
+        const saved = await finance.updateTransaction(old.id, next);
+        const before = describe(old, categories, show);
+        const after = describe(saved, categories, show);
+        const changed = (
+          ["amount", "category", "merchant", "date", "note"] as const
+        )
+          .filter((key) => before[key] !== after[key])
+          .map(
+            (key) =>
+              `${key} ${before[key] || "(empty)"} → ${after[key] || "(empty)"}`,
+          );
+        return result(
+          changed.length
+            ? `Updated the transaction: ${changed.join("; ")}.`
+            : "Nothing changed: the transaction already had those details.",
+          { transaction: after, before },
+        );
+      }),
+  );
+
+  server.registerTool(
+    "recategorize_transactions",
+    {
+      title: "Move transactions to another category",
+      description:
+        "Moves one or more transactions, by ID from search_transactions, to a category, as the bulk action in the app does. Confirm with the user first.",
+      inputSchema: {
+        ids: z
+          .array(z.string())
+          .optional()
+          .describe("Transaction IDs, up to 1000."),
+        category: z.string().optional().describe("Category ID or name."),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    (input) =>
+      writes(async () => {
+        const { categories } = await context();
+        const ids = [
+          ...new Set((input.ids ?? []).map((id) => id.trim()).filter(Boolean)),
+        ];
+        if (!ids.length)
+          return failure(
+            "Give the IDs of the transactions to move. Use search_transactions to find them. Nothing was changed.",
+          );
+        if (ids.length > 1000)
+          return failure(
+            "Move at most 1000 transactions at a time. Nothing was changed.",
+          );
+        const category = kit.requireCategory(categories, input.category, {
+          active: true,
+        });
+        for (const id of ids)
+          await kit.requireRecord("transactions", id, "search_transactions");
+        await finance.recategorize(
+          create(p.BulkRequestSchema, {
+            transactionIds: ids,
+            categoryId: category.id,
+          }),
+        );
+        return result(
+          `Moved ${ids.length} transaction${ids.length === 1 ? "" : "s"} to ${categoryLabel(category)}.`,
+          { moved: ids.length, category: categoryLabel(category) },
+        );
+      }, "Nothing was changed."),
+  );
+
+  registerCategoryTools(server, kit);
+  registerBudgetTools(server, kit);
+  registerRecurringTools(server, kit);
+  registerRuleTools(server, kit);
+  registerPlanTools(server, kit);
+  registerImportTools(server, kit);
   return server;
 }

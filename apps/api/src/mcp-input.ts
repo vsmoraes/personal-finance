@@ -194,3 +194,27 @@ export function idempotencyInput(value: string | undefined) {
     ? `mcp:${createHash("sha256").update(raw).digest("hex")}`
     : undefined;
 }
+
+/** A calendar month: YYYY-MM (a full date is cut to its month), or this, next or last month. */
+export function monthInput(
+  value: string | undefined,
+  today: string,
+  field = "month",
+): string | undefined {
+  const raw = (value ?? "").trim().toLowerCase();
+  if (!raw) return undefined;
+  const shift = (months: number) => {
+    const day = new Date(`${today.slice(0, 7)}-15T12:00:00Z`);
+    day.setUTCMonth(day.getUTCMonth() + months);
+    return day.toISOString().slice(0, 7);
+  };
+  if (raw === "this month" || raw === "current") return shift(0);
+  if (raw === "next month" || raw === "next") return shift(1);
+  if (raw === "last month" || raw === "previous month") return shift(-1);
+  const match = /^(\d{4})-(\d{2})(?:-\d{2})?$/.exec(raw);
+  const month = Number(match?.[2]);
+  if (match && month >= 1 && month <= 12) return `${match[1]}-${match[2]}`;
+  return problem(
+    `Write the ${field} as YYYY-MM, for example ${today.slice(0, 7)} for this month.`,
+  );
+}

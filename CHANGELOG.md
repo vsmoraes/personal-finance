@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file.
 ### Added
 
 - Assistant connectors: an MCP server at `/mcp` lets Claude, ChatGPT and other MCP clients list categories, search transactions, summarise a month or year, check budgets, and add or delete transactions, including by voice. Sign-in uses OAuth 2.1 with PKCE and dynamic client registration on top of Google sign-in, with read-only or read-and-write approval. Settings › Connected apps shows the connector address and lets you disconnect assistants. See `docs/assistants.md`.
+- Assistant connectors cover everything the app does except Settings: editing and recategorising transactions, categories, budgets (set, copy, delete), recurring commitments, categorization rules (including preview and apply), what-if plans, the year report and forecast, and CSV imports.
 
 ### Fixed
 
