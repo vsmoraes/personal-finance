@@ -32,6 +32,7 @@ import { buildApp } from "../apps/api/src/app.js";
 import { App } from "../apps/web/src/app.js";
 import { Budgets } from "../apps/web/src/features/budgets.js";
 import { Configuration } from "../apps/web/src/features/configuration.js";
+import { Connections } from "../apps/web/src/features/connections.js";
 import { Imports } from "../apps/web/src/features/imports.js";
 import { Overview } from "../apps/web/src/features/overview.js";
 import {
@@ -585,4 +586,74 @@ it("opens the same entry sheet for transactions and categories", async () => {
     (await authenticatedInject({ method: "GET", url: "/api/v1/categories" }))
       .body,
   ).toContain("Overview category");
+});
+
+it("shows the connector address and disconnects an approved assistant", async () => {
+  const { createHash } = await import("node:crypto");
+  const redirectUri = "https://assistant.example/cb";
+  const client = JSON.parse(
+    (
+      await backend.app.inject({
+        method: "POST",
+        url: "/oauth/register",
+        payload: {
+          client_name: "Voice Assistant",
+          redirect_uris: [redirectUri],
+          token_endpoint_auth_method: "none",
+        },
+      })
+    ).body,
+  ) as { client_id: string };
+  const verifier = "v".repeat(43);
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: client.client_id,
+    redirect_uri: redirectUri,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256",
+  });
+  const consent = await backend.app.inject({
+    url: `/oauth/authorize?${query}`,
+    headers: { cookie: sessionCookie },
+  });
+  const nonce = /name="consent" value="([^"]+)"/.exec(consent.body)?.[1] ?? "";
+  const approved = await backend.app.inject({
+    method: "POST",
+    url: "/oauth/authorize",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      origin,
+      cookie: `${sessionCookie}; ${String(consent.headers["set-cookie"]).split(";")[0]}`,
+    },
+    payload: new URLSearchParams({
+      ...Object.fromEntries(query.entries()),
+      consent: nonce,
+      decision: "approve",
+      allow_write: "1",
+    }).toString(),
+  });
+  const code =
+    new URL(String(approved.headers.location)).searchParams.get("code") ?? "";
+  const token = await backend.app.inject({
+    method: "POST",
+    url: "/oauth/token",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    payload: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      code_verifier: verifier,
+      client_id: client.client_id,
+      redirect_uri: redirectUri,
+    }).toString(),
+  });
+  expect(token.statusCode).toBe(200);
+  show(page(<Connections />, "/connections"));
+  await screen.findByText("Voice Assistant");
+  expect(
+    (document.getElementById("connections-mcp-url") as HTMLInputElement).value,
+  ).toBe(`${origin}/mcp`);
+  expect(screen.getByText("Add and delete")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /Disconnect/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
+  await screen.findByText("No assistants connected");
 });

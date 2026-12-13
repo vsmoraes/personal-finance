@@ -63,7 +63,10 @@ export function registerAuth(
     secure: boolean;
     verify: GoogleVerifier;
   },
-): { userId(request: FastifyRequest): string } {
+): {
+  userId(request: FastifyRequest): string;
+  user(request: FastifyRequest): AuthUser;
+} {
   const { database, clientId, origins, secure, verify } = options;
   const attributes = `Path=/; SameSite=Strict${secure ? "; Secure" : ""}`;
   const setCookie = (name: string, value: string, seconds: number) =>
@@ -83,12 +86,23 @@ export function registerAuth(
       path === "/favicon.ico"
     )
       return;
+    // Assistant connectors authenticate with OAuth bearer tokens, not cookies.
+    if (
+      path === "/mcp" ||
+      path.startsWith("/.well-known/") ||
+      ["/oauth/register", "/oauth/token", "/oauth/revoke"].includes(path)
+    )
+      return;
     if (path.startsWith("/api/") && bootstrap.has(path)) return;
     const token = cookie(request, sessionCookie);
     const user = token ? await database.sessionUser(token) : undefined;
     if (!user) {
       if (!path.startsWith("/api/") && ["GET", "HEAD"].includes(request.method))
-        return reply.redirect("/login");
+        return reply.redirect(
+          path === "/"
+            ? "/login"
+            : `/login?next=${encodeURIComponent(request.url)}`,
+        );
       throw new DomainError("UNAUTHENTICATED", 401);
     }
     users.set(request, user);
@@ -166,6 +180,11 @@ export function registerAuth(
       const user = users.get(request);
       if (!user) throw new DomainError("UNAUTHENTICATED", 401);
       return user.id;
+    },
+    user(request) {
+      const user = users.get(request);
+      if (!user) throw new DomainError("UNAUTHENTICATED", 401);
+      return user;
     },
   };
 }

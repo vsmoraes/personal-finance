@@ -447,5 +447,25 @@
     "bank": "Banco"
   },
   "budgetOn": "No limite do orçamento",
-  "inBudgets": "Nos orçamentos"
+  "inBudgets": "Nos orçamentos",
+  "connectedApps": "Apps conectados",
+  "connectionsDescription": "Permita que assistentes como Claude e ChatGPT consultem e adicionem transações, inclusive por voz.",
+  "connectorAddress": "Endereço do conector",
+  "connectorAddressHelp": "Adicione este endereço como conector personalizado no seu assistente. Você vai entrar aqui e aprovar o que ele pode fazer.",
+  "connectStepClaude": "Claude: Personalizar › Conectores › adicione um conector personalizado e cole o endereço.",
+  "connectStepChatGpt": "ChatGPT (espaços Business e Enterprise): Plugins › + › Add custom MCP server, cole o endereço e escolha OAuth.",
+  "connectStepApprove": "Entre com o Google quando solicitado e escolha se o assistente pode adicionar transações.",
+  "copy": "Copiar",
+  "copied": "Copiado",
+  "noConnections": "Nenhum assistente conectado",
+  "noConnectionsHelp": "Os apps que você aprovar aparecem aqui e podem ser desconectados a qualquer momento.",
+  "connectedOn": "Conectado em {{date}}",
+  "lastUsed": "último uso {{date}}",
+  "never": "nunca",
+  "scopeRead": "Leitura",
+  "scopeWrite": "Adicionar e excluir",
+  "disconnect": "Desconectar",
+  "disconnectTitle": "Desconectar {{name}}?",
+  "disconnectHelp": "Ele perde o acesso imediatamente. As transações que adicionou continuam nos seus registros.",
+  "connectionRevoked": "Desconectado"
 }

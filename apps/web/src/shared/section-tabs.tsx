@@ -32,6 +32,7 @@ export function SettingsTabs() {
         ["/recurring-commitments", "recurring-commitments"],
         ["/categorization-rules", "categorization-rules"],
         ["/scenarios", "scenarios"],
+        ["/connections", "connectedApps"],
       ]}
     />
   );
