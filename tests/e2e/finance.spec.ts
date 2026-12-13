@@ -507,3 +507,52 @@ test("desktop navigation, exports, and rule preview actions have ID contracts", 
   await page.locator("#rules-preview-button").click();
   await expect(page.locator("#rules-apply-button")).toBeEnabled();
 });
+
+test("settings tabs scroll sideways only", async ({ page }) => {
+  await page.goto("/settings");
+  const tabs = page.locator("#settings-tabs");
+  await expect(tabs).toBeVisible();
+  const metrics = await tabs.evaluate((element) => {
+    element.scrollTop = 10;
+    return {
+      overflowY: getComputedStyle(element).overflowY,
+      scrollTop: element.scrollTop,
+      overflow: element.scrollHeight - element.clientHeight,
+    };
+  });
+  expect(metrics.overflowY).toBe("hidden");
+  expect(metrics.scrollTop).toBe(0);
+  expect(metrics.overflow).toBeLessThanOrEqual(0);
+});
+
+test("scrolling inside an open dropdown leaves the page where it is", async ({
+  page,
+}) => {
+  test.skip(isMobile(), "Wheel input is desktop-only");
+  await page.setViewportSize({ width: 1000, height: 520 });
+  await page.goto("/transactions");
+  for (const index of [0, 1]) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator("main .ant-select").nth(index).click();
+    const option = page
+      .locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden)")
+      .locator(".ant-select-item-option")
+      .first();
+    await expect(option).toBeVisible();
+    // Let the open animation finish, as a person would before scrolling.
+    await page.waitForTimeout(300);
+    const box = await option.boundingBox();
+    if (!box) throw new Error("The open dropdown has no options");
+    await page.mouse.move(box.x + 20, box.y + 10);
+    for (let step = 0; step < 6; step += 1) {
+      await page.mouse.wheel(0, 250);
+      await page.waitForTimeout(100);
+    }
+    await page.waitForTimeout(300);
+    expect(
+      await page.evaluate(() => window.scrollY),
+      `dropdown ${index}`,
+    ).toBe(0);
+    await page.keyboard.press("Escape");
+  }
+});

@@ -154,6 +154,9 @@ function AuthenticatedApp({ user }: { user: AuthUser }) {
               : en.default
         }
         theme={designSystemTheme(settings, dark)}
+        // Option lists here are short. Native scrolling lets the browser keep a
+        // swipe or wheel inside an open list instead of scrolling the page.
+        virtual={false}
       >
         <AntApp>
           <Workspace dark={dark} user={user} />
