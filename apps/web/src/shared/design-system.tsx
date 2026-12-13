@@ -7,6 +7,29 @@ export * from "antd";
 
 export type DesignMode = "light" | "dark" | "custom";
 
+/** Semantic money colours shared by text, progress bars and charts. */
+export function semanticColors(dark: boolean) {
+  return dark
+    ? {
+        income: "#5fcf9a",
+        expense: "#9aa6b2",
+        over: "#ff8a8a",
+        under: "#5fcf9a",
+        forecast: "#56616c",
+        grid: "rgba(255, 255, 255, 0.08)",
+        axis: "#9aa5b1",
+      }
+    : {
+        income: "#1b7a55",
+        expense: "#5b6675",
+        over: "#c43d3d",
+        under: "#1b7a55",
+        forecast: "#c3cad2",
+        grid: "rgba(17, 19, 24, 0.07)",
+        axis: "#5d6570",
+      };
+}
+
 /** A single accent hue with distinct, readable shades for chart items. */
 export function chartAccentColors(
   accent: string,
@@ -73,49 +96,53 @@ export function designSystemTheme(
       ? "#67d6a5"
       : "#1d7658";
   const canvas = custom
-    ? settings.customBackground || (dark ? "#080a0d" : "#f3f5f7")
+    ? settings.customBackground || (dark ? "#0b0d10" : "#f2f4f6")
     : dark
-      ? "#080a0d"
-      : "#f3f5f7";
+      ? "#0b0d10"
+      : "#f2f4f6";
   const surface = custom
-    ? settings.customSurface || (dark ? "#181b20" : "#ffffff")
+    ? settings.customSurface || (dark ? "#15181c" : "#ffffff")
     : dark
-      ? "#181b20"
+      ? "#15181c"
       : "#ffffff";
+  const ink = dark ? "#f2f4f6" : "#111318";
   return {
     algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
     token: {
       fontFamily:
         'Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif',
       fontSize: 14,
-      controlHeight: 44,
-      controlHeightSM: 36,
-      controlHeightLG: 50,
-      borderRadius: 16,
-      borderRadiusSM: 12,
-      borderRadiusLG: 28,
+      controlHeight: 40,
+      controlHeightSM: 32,
+      controlHeightLG: 48,
+      borderRadius: 12,
+      borderRadiusSM: 10,
+      borderRadiusLG: 20,
       colorPrimary: accent,
       colorTextLightSolid: onAccent(accent),
       colorInfo: accent,
-      colorSuccess: accent,
+      colorSuccess: semanticColors(dark).income,
+      colorError: semanticColors(dark).over,
       colorLink: accent,
       colorBgLayout: canvas,
       colorBgContainer: surface,
       colorBgElevated: surface,
-      colorTextBase: dark ? "#f4f6f7" : "#111318",
-      colorTextSecondary: dark ? "#aeb9c3" : "#737b86",
-      colorBorder: dark ? "#394148" : "#dfe4e8",
-      colorBorderSecondary: dark ? "#30373e" : "#e8ecef",
+      colorTextBase: ink,
+      colorTextSecondary: dark ? "#a7b1bb" : "#5d6570",
+      colorBorder: dark ? "#353c43" : "#d9dee3",
+      colorBorderSecondary: dark ? "#272d33" : "#e8ecef",
     },
     components: {
       Button: {
-        borderRadius: 16,
+        fontWeight: 600,
         primaryShadow: "none",
         defaultShadow: "none",
         dangerShadow: "none",
       },
-      Card: { borderRadiusLG: 28 },
-      Modal: { borderRadiusLG: 28 },
+      Card: { borderRadiusLG: 20 },
+      Modal: { borderRadiusLG: 20 },
+      Segmented: { itemSelectedColor: ink },
+      Progress: { remainingColor: dark ? "#272d33" : "#eceff2" },
       Input: { activeShadow: `0 0 0 3px ${accent}24` },
       InputNumber: { activeShadow: `0 0 0 3px ${accent}24` },
       Select: { activeOutlineColor: `${accent}35` },

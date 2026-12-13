@@ -3,16 +3,18 @@ import type { ReactNode } from "react";
 import { Typography } from "../design-system.tsx";
 
 export function SettingsSection({
+  id,
   title,
   description,
   children,
 }: {
+  id?: string;
   title: string;
   description: string;
   children: ReactNode;
 }) {
   return (
-    <section>
+    <section className="finance-surface finance-settings-section" id={id}>
       <h2>{title}</h2>
       <Typography.Paragraph type="secondary">
         {description}

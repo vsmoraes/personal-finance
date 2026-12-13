@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Navigation is flat: Overview, Transactions, Budgets, Reports and Import in the top bar, a global "New transaction" button, and Settings tabs for categories, recurring commitments, rules and what-if plans. Phones get a tab bar with a central "+" and a bottom More sheet.
+- Every money screen uses one period picker whose month, year or all-time choice is kept in the URL.
+- Transactions are grouped by day, identified by category icon and colour, filterable by amount and period, and load more as you scroll. Opening a transaction goes straight to its edit form.
+- Create and edit forms open in one sheet (side drawer on desktop, bottom sheet on phones) with a sticky footer, "New …" / "Edit …" titles, and the amount first on transactions. The category now decides whether a transaction is income or an expense.
+- Budgets have their own page showing spending against each budget for the month, with "Copy to next month". Category default budgets are no longer edited from the category form.
+- The Monthly report and Forecast are merged into one Year view with a month table, separate cash-flow and net-savings charts, and the what-if plan picker. `/monthly` and `/forecast` redirect to it.
+- The category report hides unused categories, links each category to its transactions, and offers "Set budget" where none exists.
+- Budget status is shown in words ("€42 under", "€20 over") everywhere.
+- Settings sections are on one page with a shared save bar and live theme preview.
+- Visual refresh: solid content surfaces (glass only for the top bar and tab bar), a tighter type scale, denser rows, semantic income, expense and over-budget colours, one chart style, and higher-contrast muted text.
+
+### Fixed
+
+- Transaction totals covered only the visible page and mixed currencies. The API now returns per-currency totals for every matching transaction.
+- A second budget with the same category, currency and start month is rejected with `BUDGET_EXISTS`.
+- The timezone defaults to the browser's timezone on first use instead of UTC.
+- The import stepper no longer advances before columns are detected, and import errors show on the field.
+- Unknown URLs show a "Page not found" page instead of the Overview.
+- The category report no longer reuses the Categories page description.
+- `pnpm seed:demo` awaits its asynchronous calls and seeds data again.
+
 ## [1.0.0] - 2026-09-21
 
 - Initial production-ready release of the personal finance application.

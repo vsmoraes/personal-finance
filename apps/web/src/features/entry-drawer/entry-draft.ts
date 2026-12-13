@@ -3,4 +3,4 @@ import type { Entity, Resource } from "../entity-form.tsx";
 
 export type EntryDraft =
   | { resource: "transactions"; entity?: Transaction }
-  | { resource: Resource; entity?: Entity };
+  | { resource: Resource; entity?: Entity; initial?: Record<string, string> };

@@ -3,6 +3,7 @@ import dayjs from "dayjs";
 import { Fragment, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 
 import * as p from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
 import {
@@ -16,6 +17,7 @@ import {
   useResources,
   useSettings,
 } from "../shared/api.ts";
+import { CategoryBadge } from "../shared/category-icons.tsx";
 import {
   App as AntApp,
   Button,
@@ -46,6 +48,7 @@ type FieldDefinition = {
   type?: string;
   required?: boolean;
   options?: Option[];
+  help?: string;
 };
 export type Entity =
   | p.Category
@@ -56,6 +59,7 @@ export type Entity =
 function fields(
   resource: Resource,
   categoryOptions: Option[],
+  budgetCategoryOptions: Option[],
   t: (key: string) => string,
 ): FieldDefinition[] {
   const name = { key: "name", required: true };
@@ -79,13 +83,16 @@ function fields(
         },
         { key: "color", type: "color" },
         { key: "icon", type: "icon" },
-        { key: "budgetable", type: "checkbox" },
-        { key: "defaultBudget", type: "decimal" },
-        { key: "position", type: "number" },
+        { key: "budgetable", type: "checkbox", help: t("budgetableHelp") },
         { key: "archived", type: "checkbox" },
       ];
     case "budgets":
-      return [category, amount, month, { key: "endMonth", type: "month" }];
+      return [
+        { ...category, options: budgetCategoryOptions },
+        { ...amount, help: t("budgetAmountHelp") },
+        month,
+        { key: "endMonth", type: "month", help: t("endMonthHelp") },
+      ];
     case "recurring-commitments":
       return [
         category,
@@ -124,13 +131,17 @@ function fields(
 export function EntityForm({
   resource,
   entity,
+  initial: prefill,
   onSaved,
   onCancel,
+  onDelete,
 }: {
   resource: Resource;
   entity: Entity | undefined;
+  initial?: Record<string, string>;
   onSaved: () => void;
   onCancel?: () => void;
+  onDelete?: () => void;
 }) {
   const { t } = useTranslation();
   const { message } = AntApp.useApp();
@@ -180,6 +191,7 @@ export function EntityForm({
     continueMatching: false,
     rate: "",
     date: new Date().toISOString().slice(0, 10),
+    ...prefill,
   };
   if (entity) {
     for (const [key, value] of Object.entries(entity)) {
@@ -212,9 +224,22 @@ export function EntityForm({
             : "no";
   }
   const form = useForm<Values>({ defaultValues: initial });
+  const option = (c: p.Category) => ({
+    value: c.id,
+    label: categoryName(c, t),
+    icon: <CategoryBadge category={c} size={24} />,
+  });
   const categoryOptions = categories
     .filter((c) => !c.archived)
-    .map((c) => ({ value: c.id, label: categoryName(c, t) }));
+    .sort((a, b) => a.type - b.type || a.position - b.position)
+    .map(option);
+  const budgetCategoryOptions = categories
+    .filter(
+      (c) =>
+        !c.archived && c.budgetable && c.type === p.TransactionType.EXPENSE,
+    )
+    .sort((a, b) => a.position - b.position)
+    .map(option);
   const submit = form.handleSubmit(async (values) => {
     setError(undefined);
     try {
@@ -335,17 +360,28 @@ export function EntityForm({
     >
       {error ? <ErrorNotice error={error} /> : null}
       <FormFields>
-        {fields(resource, categoryOptions, t).map((f) => (
-          <Field
-            key={f.key}
-            control={form.control}
-            name={f.key}
-            label={f.key}
-            {...(f.type ? { type: f.type } : {})}
-            {...(f.options ? { options: f.options } : {})}
-            required={Boolean(f.required)}
-          />
-        ))}
+        {fields(resource, categoryOptions, budgetCategoryOptions, t).map(
+          (f) => (
+            <Field
+              key={f.key}
+              control={form.control}
+              name={f.key}
+              label={f.key}
+              {...(f.type ? { type: f.type } : {})}
+              {...(f.options ? { options: f.options } : {})}
+              {...(f.help ? { help: f.help } : {})}
+              required={Boolean(f.required)}
+            />
+          ),
+        )}
+        {resource === "categories" && (
+          <Typography.Paragraph className="finance-form-help">
+            {t("categoryBudgetHint")}{" "}
+            <Link to="/budgets" className="finance-text-link">
+              {t("budgets")}
+            </Link>
+          </Typography.Paragraph>
+        )}
         {resource === "scenarios" && (
           <>
             <Typography.Paragraph className="finance-form-help">
@@ -451,9 +487,11 @@ export function EntityForm({
       </FormFields>
       <FormActions
         submitId={`${resource}-form-save`}
-        submitLabel={t("save")}
+        submitLabel={t(entity ? "save" : `createEntity.${resource}`)}
         submitting={form.formState.isSubmitting}
         onCancel={onCancel}
+        onDelete={onDelete}
+        {...(resource === "categories" ? { deleteLabel: t("archive") } : {})}
       />
     </Form>
   );

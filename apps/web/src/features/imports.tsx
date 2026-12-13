@@ -1,7 +1,7 @@
 import { InboxOutlined } from "@ant-design/icons";
 import { create, fromJson, toJson } from "@bufbuild/protobuf";
-import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useEffect, useState } from "react";
+import { Controller, useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -15,6 +15,7 @@ import {
   Card,
   Flex,
   Form,
+  Input,
   Select,
   Space,
   Spin,
@@ -45,6 +46,55 @@ export function Imports() {
       delimiter: "",
     },
   });
+  // Settings can arrive after the form mounts; untouched fields follow them.
+  useEffect(() => {
+    if (!settings) return;
+    const { dirtyFields } = form.formState;
+    if (!dirtyFields.dateFormat)
+      form.setValue("dateFormat", settings.importDateFormat || "yyyy-MM-dd");
+    if (!dirtyFields.decimalSeparator)
+      form.setValue("decimalSeparator", settings.importDecimalSeparator || ".");
+  }, [settings, form]);
+  const rememberKey = (source: string) =>
+    `finance-import-format:${source.trim().toLocaleLowerCase()}`;
+  /** Reuse the format and column mapping from the last import with this source. */
+  function recallSource(source: string) {
+    try {
+      const saved = window.localStorage.getItem(rememberKey(source));
+      if (!saved) return;
+      const value = JSON.parse(saved) as {
+        dateFormat?: string;
+        decimalSeparator?: string;
+        delimiter?: string;
+        mapping?: Record<string, string>;
+      };
+      if (value.dateFormat) form.setValue("dateFormat", value.dateFormat);
+      if (value.decimalSeparator)
+        form.setValue("decimalSeparator", value.decimalSeparator);
+      if (value.delimiter !== undefined)
+        form.setValue("delimiter", value.delimiter);
+      if (value.mapping) setMapping(value.mapping);
+    } catch {
+      // Private browsing can disable storage; defaults still apply.
+    }
+  }
+  function rememberSource() {
+    const values = form.getValues();
+    if (!values.source.trim()) return;
+    try {
+      window.localStorage.setItem(
+        rememberKey(values.source),
+        JSON.stringify({
+          dateFormat: values.dateFormat,
+          decimalSeparator: values.decimalSeparator,
+          delimiter: values.delimiter,
+          mapping,
+        }),
+      );
+    } catch {
+      // Private browsing can disable storage.
+    }
+  }
   async function readFile(selected: File | undefined) {
     if (!selected) return;
     setBusy(true);
@@ -125,6 +175,7 @@ export function Imports() {
         ),
       );
       refresh();
+      rememberSource();
       setError(undefined);
     } catch (e) {
       setError(e);
@@ -132,6 +183,7 @@ export function Imports() {
       setBusy(false);
     }
   }
+  const detect = form.handleSubmit(() => inspect());
   return (
     <>
       <PageTitle title={t("imports")} subtitle={t("importsDescription")} />
@@ -145,7 +197,7 @@ export function Imports() {
             ? 3
             : preview?.rows.length
               ? 2
-              : file
+              : preview
                 ? 1
                 : 0
         }
@@ -153,7 +205,7 @@ export function Imports() {
           title: t(key),
         }))}
       />
-      <Card className="finance-page-form-card" style={{ marginTop: 24 }}>
+      <Card className="finance-page-form-card">
         <Form.Item className="finance-import-upload" extra={t("uploadHelp")}>
           <div id="import-file-upload">
             <Upload.Dragger
@@ -187,17 +239,38 @@ export function Imports() {
           className="finance-page-form"
           layout="vertical"
           onFinish={() => {
-            void inspect();
+            void detect();
           }}
         >
           <div className="finance-preference-card">
-            <Preference label={`${t("importSource")} *`}>
-              <Field
+            <Preference
+              label={`${t("importSource")} *`}
+              help={t("importSourceHelp")}
+            >
+              <Controller
                 control={form.control}
                 name="source"
-                label="importSource"
-                presentation="control"
-                required
+                rules={{ required: t("importSourceRequired") }}
+                render={({ field, fieldState }) => (
+                  <Form.Item
+                    className="finance-form-field finance-form-control"
+                    validateStatus={fieldState.error ? "error" : ""}
+                    help={fieldState.error?.message}
+                  >
+                    <Input
+                      {...field}
+                      id="source"
+                      aria-label={t("importSource")}
+                      placeholder={t("importSourcePlaceholder")}
+                      aria-invalid={Boolean(fieldState.error)}
+                      autoComplete="off"
+                      onBlur={() => {
+                        field.onBlur();
+                        recallSource(field.value);
+                      }}
+                    />
+                  </Form.Item>
+                )}
               />
             </Preference>
             <Preference label={t("dateFormat")}>
@@ -253,11 +326,7 @@ export function Imports() {
       </Card>
       {error ? <ErrorNotice error={error} /> : null}
       {preview && (
-        <Card
-          className="finance-page-form-card"
-          style={{ marginTop: 24 }}
-          title={t("mapColumns")}
-        >
+        <Card className="finance-page-form-card" title={t("mapColumns")}>
           <Typography.Paragraph>
             {t("encoding")}: {preview.encoding}
           </Typography.Paragraph>
@@ -307,7 +376,7 @@ export function Imports() {
         </Card>
       )}
       {preview && preview.rows.length > 0 && (
-        <Card style={{ marginTop: 24 }} title={t("preview")}>
+        <Card className="finance-page-form-card" title={t("preview")}>
           <Typography.Paragraph>
             {t("importSummary", {
               count: preview.rows.length,

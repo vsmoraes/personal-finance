@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
-import { useEffect, useMemo, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useMemo, useState } from "react";
+import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -24,12 +24,12 @@ import {
   useResources,
   useSettings,
 } from "../shared/api.ts";
+import { CategoryBadge } from "../shared/category-icons.tsx";
 import { App as AntApp, Form } from "../shared/design-system.tsx";
 import { Field, FormActions, FormFields } from "../shared/forms.tsx";
 import { ErrorNotice } from "../shared/ui.tsx";
 type Values = {
   date: string;
-  type: string;
   categoryId: string;
   amount: string;
   counterparty: string;
@@ -40,10 +40,12 @@ export function TransactionForm({
   transaction,
   onSaved,
   onCancel,
+  onDelete,
 }: {
   transaction?: Transaction;
   onSaved?: () => void;
   onCancel?: () => void;
+  onDelete?: () => void;
 }) {
   const { t } = useTranslation();
   const { message } = AntApp.useApp();
@@ -62,7 +64,6 @@ export function TransactionForm({
   const form = useForm<Values>({
     defaultValues: {
       date: transaction ? dateString(transaction.date) : today,
-      type: String(transaction?.type ?? TransactionType.EXPENSE),
       categoryId: transaction?.categoryId ?? "groceries",
       amount: transaction?.amount
         ? decimalAmount(
@@ -75,32 +76,19 @@ export function TransactionForm({
       includeInBudget: transaction?.includeInBudget ?? true,
     },
   });
-  const selectedType = useWatch({ control: form.control, name: "type" });
-  useEffect(() => {
-    if (!categories.length) return;
-    const current = categories.find(
-      (c) => c.id === form.getValues("categoryId"),
-    );
-    if (!current || String(current.type) !== selectedType) {
-      const next = categories.find(
-        (c) => String(c.type) === selectedType && !c.archived,
-      );
-      form.setValue("categoryId", next?.id ?? "");
-    }
-  }, [categories, selectedType, form]);
   const submit = form.handleSubmit(async (values) => {
     setError(undefined);
     try {
+      const category = categories.find(
+        (item) =>
+          item.id === values.categoryId || item.slug === values.categoryId,
+      );
       const input = create(TransactionSchema, {
         ...create(TransactionSchema, transaction),
         date: parseDate(values.date),
-        type: Number(values.type),
-        categoryId:
-          categories.find(
-            (category) =>
-              category.id === values.categoryId ||
-              category.slug === values.categoryId,
-          )?.id ?? values.categoryId,
+        // The category decides whether this is income or an expense.
+        type: category?.type ?? TransactionType.EXPENSE,
+        categoryId: category?.id ?? values.categoryId,
         amount: money(
           parseAmount(values.amount, settings?.defaultCurrency ?? "EUR"),
           settings?.defaultCurrency ?? "EUR",
@@ -140,45 +128,47 @@ export function TransactionForm({
       <FormFields>
         <Field
           control={form.control}
-          name="date"
-          label="date"
-          type="date"
+          name="amount"
+          label="amount"
+          type="decimal"
+          className="finance-amount-field"
           required
-        />
-        <Field
-          control={form.control}
-          name="type"
-          label="type"
-          options={[
-            { value: "1", label: t("income") },
-            { value: "2", label: t("expenses") },
-          ]}
         />
         <Field
           control={form.control}
           name="categoryId"
           label="category"
-          options={categories
-            .filter(
-              (c) =>
-                String(c.type) === selectedType &&
-                (!c.archived || c.id === transaction?.categoryId),
-            )
-            .sort((a, b) => a.position - b.position)
-            .map((c) => ({ value: c.id, label: categoryName(c, t) }))}
-          required
-        />
-        <Field
-          control={form.control}
-          name="amount"
-          label="amount"
-          type="decimal"
+          options={[TransactionType.EXPENSE, TransactionType.INCOME].map(
+            (type) => ({
+              label: t(type === TransactionType.INCOME ? "income" : "expenses"),
+              options: categories
+                .filter(
+                  (c) =>
+                    c.type === type &&
+                    (!c.archived || c.id === transaction?.categoryId),
+                )
+                .sort((a, b) => a.position - b.position)
+                .map((c) => ({
+                  value: c.id,
+                  label: categoryName(c, t),
+                  icon: <CategoryBadge category={c} size={24} />,
+                })),
+            }),
+          )}
           required
         />
         <Field
           control={form.control}
           name="counterparty"
           label="counterparty"
+        />
+        <Field
+          control={form.control}
+          name="date"
+          label="date"
+          type="date"
+          dateFormat={settings?.dateFormat}
+          required
         />
         <Field control={form.control} name="note" label="note" />
         <Field
@@ -195,6 +185,8 @@ export function TransactionForm({
         submitLabel={t(transaction ? "save" : "addTransaction")}
         submitting={form.formState.isSubmitting}
         onCancel={onCancel}
+        onDelete={onDelete}
+        deleteId="transaction-delete-button"
       />
     </Form>
   );

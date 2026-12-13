@@ -1,24 +1,31 @@
 import type { ReactNode } from "react";
 
-import { Flex } from "../design-system.tsx";
-
 export interface PageTitleProps {
   title: string;
   subtitle?: string;
+  /** Period picker or other view controls, shown beside the actions. */
+  controls?: ReactNode;
   actions?: ReactNode;
 }
 
-export function PageTitle({ title, subtitle, actions }: PageTitleProps) {
+/** One page header: title, one-line description, then controls and actions. */
+export function PageTitle({
+  title,
+  subtitle,
+  controls,
+  actions,
+}: PageTitleProps) {
   return (
     <section className="finance-page-head">
-      <div>
-        {subtitle && <div className="finance-eyebrow">{subtitle}</div>}
+      <div className="finance-page-head-text">
         <h1>{title}</h1>
+        {subtitle && <p className="finance-page-description">{subtitle}</p>}
       </div>
-      {actions && (
-        <Flex className="page-title-actions" gap="small" align="center" wrap>
+      {(controls || actions) && (
+        <div className="page-title-actions">
+          {controls}
           {actions}
-        </Flex>
+        </div>
       )}
     </section>
   );

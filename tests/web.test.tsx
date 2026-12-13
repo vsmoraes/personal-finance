@@ -16,10 +16,7 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 
-import {
-  cumulativeSavings,
-  overviewTrendPaths,
-} from "../apps/web/src/features/overview-trend-chart.js";
+import { cumulativeSavings } from "../apps/web/src/features/charts.js";
 import { TransactionForm } from "../apps/web/src/features/transaction-form.js";
 import {
   ApiError,
@@ -124,11 +121,6 @@ it("derives the overview trend from monthly net savings", () => {
     { netSavings: 80n },
   ] as p.ReportRow[]);
   expect(values).toEqual([120n, 100n, 180n]);
-  const first = overviewTrendPaths(values);
-  const second = overviewTrendPaths([120n, 100n, 100n]);
-  expect(first.line).toContain("M");
-  expect(first.area).toContain("Z");
-  expect(first.line).not.toBe(second.line);
 });
 it("derives distinct chart shades from the active accent and background", () => {
   const light = chartAccentColors("#1677ff", "#f3f5f7");
@@ -166,10 +158,98 @@ it("maps API problems, network errors, empty deletion responses and category lab
     categoryName(create(p.CategorySchema, { name: "Custom" }), (key) => key),
   ).toBe("Custom");
 });
-it("formats date-only values with the selected date pattern", async () => {
-  const { formatDate } = await import("../apps/web/src/shared/dates.js");
-  const date = create(p.DateSchema, { year: 2026, month: 3, day: 2 });
-  expect(formatDate(date, "en", "MM/dd/yyyy")).toBe("03/02/2026");
-  expect(formatDate(date, "pt-BR", "dd/MM/yyyy")).toBe("02/03/2026");
-  expect(formatDate(date, "es", "yyyy-MM-dd")).toBe("2026-03-02");
+it("shows date fields in the selected date format and labels recent days", async () => {
+  const { pickerFormat } = await import("../apps/web/src/shared/forms.js");
+  expect(pickerFormat("dd/MM/yyyy")).toBe("DD/MM/YYYY");
+  expect(pickerFormat("MM/dd/yyyy")).toBe("MM/DD/YYYY");
+  expect(pickerFormat("yyyy-MM-dd")).toBe("YYYY-MM-DD");
+  expect(pickerFormat(undefined)).toBe("YYYY-MM-DD");
+  const { formatDayHeading } = await import("../apps/web/src/shared/dates.js");
+  const today = new Date();
+  const iso = (day: Date) =>
+    [
+      day.getFullYear(),
+      String(day.getMonth() + 1).padStart(2, "0"),
+      String(day.getDate()).padStart(2, "0"),
+    ].join("-");
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const t = (key: string) => key;
+  expect(formatDayHeading(iso(today), "en", t)).toBe("today");
+  expect(formatDayHeading(iso(yesterday), "en", t)).toBe("yesterday");
+  expect(formatDayHeading("2020-03-02", "en", t)).toBe("Mon, Mar 2, 2020");
+});
+it("parses, shifts and bounds report periods", async () => {
+  const { parsePeriod, periodKey, periodRange, shiftPeriod } = await import(
+    "../apps/web/src/shared/period.js"
+  );
+  expect(parsePeriod("2026-02")).toEqual({ year: 2026, month: 2 });
+  expect(parsePeriod("2026")).toEqual({ year: 2026, month: 0 });
+  expect(parsePeriod("all")).toEqual({ year: 0, month: 0 });
+  expect(parsePeriod("2026-13")).toBeUndefined();
+  expect(parsePeriod(null)).toBeUndefined();
+  expect(periodKey({ year: 2026, month: 3 })).toBe("2026-03");
+  expect(periodKey({ year: 0, month: 0 })).toBe("all");
+  expect(periodRange({ year: 2024, month: 2 })).toEqual({
+    startDate: "2024-02-01",
+    endDate: "2024-02-29",
+  });
+  expect(periodRange({ year: 2026, month: 0 })).toEqual({
+    startDate: "2026-01-01",
+    endDate: "2026-12-31",
+  });
+  expect(periodRange({ year: 0, month: 0 })).toEqual({
+    startDate: "",
+    endDate: "",
+  });
+  expect(shiftPeriod({ year: 2026, month: 12 }, 1)).toEqual({
+    year: 2027,
+    month: 1,
+  });
+  expect(shiftPeriod({ year: 2026, month: 1 }, -1)).toEqual({
+    year: 2025,
+    month: 12,
+  });
+  expect(shiftPeriod({ year: 2026, month: 0 }, -1)).toEqual({
+    year: 2025,
+    month: 0,
+  });
+});
+it("gives built-in categories their own icon and colour, and keeps custom choices", async () => {
+  const { categoryAppearance } = await import(
+    "../apps/web/src/shared/category-icons.js"
+  );
+  const seeded = create(p.CategorySchema, {
+    slug: "groceries",
+    builtin: true,
+    icon: "●",
+    color: "#3959A8",
+    type: p.TransactionType.EXPENSE,
+  });
+  expect(categoryAppearance(seeded)).toEqual({
+    icon: "ShoppingCartOutlined",
+    color: "#2e9b6a",
+  });
+  const custom = create(p.CategorySchema, {
+    slug: "custom-1",
+    icon: "GiftOutlined",
+    color: "#123456",
+    type: p.TransactionType.EXPENSE,
+  });
+  expect(categoryAppearance(custom)).toEqual({
+    icon: "GiftOutlined",
+    color: "#123456",
+  });
+  expect(categoryAppearance(undefined).icon).toBe("TagOutlined");
+});
+it("describes budget status in words", async () => {
+  const { BudgetStatus } = await import("../apps/web/src/shared/money.js");
+  const { rerender } = render(<BudgetStatus variance={4200n} currency="EUR" />);
+  expect(screen.getByText("€42.00 under")).toHaveClass("is-under");
+  rerender(<BudgetStatus variance={-2000n} currency="EUR" />);
+  expect(screen.getByText("€20.00 over")).toHaveClass("is-over");
+  rerender(<BudgetStatus variance={0n} currency="EUR" />);
+  expect(screen.getByText("On budget")).toBeVisible();
+  rerender(<BudgetStatus variance={undefined} currency="EUR" />);
+  expect(screen.getByText("No budget")).toBeVisible();
 });
