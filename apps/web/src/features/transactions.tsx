@@ -1,174 +1,302 @@
 import { DownloadOutlined } from "@ant-design/icons";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useCallback, useDeferredValue, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router";
 
 import {
   FinanceResponseSchema,
   type Transaction,
-  TransactionType,
 } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
-import { formatMoney } from "../../../../packages/domain/src/money.ts";
-import { getMessage, request, useRefresh } from "../shared/api.ts";
+import { parseAmount } from "../../../../packages/domain/src/money.ts";
+import { getMessage, request, useRefresh, useSettings } from "../shared/api.ts";
 import {
   Button,
-  Card,
   Dropdown,
   Modal,
-  Space,
   Typography,
 } from "../shared/design-system.tsx";
-import { ErrorNotice } from "../shared/ui.tsx";
-import { TransactionDetailsDrawer } from "./transaction-details-drawer.tsx";
-import { TransactionFeed } from "./transaction-feed.tsx";
+import { useMoney } from "../shared/money.tsx";
+import {
+  currentPeriod,
+  periodLabel,
+  PeriodPicker,
+  periodRange,
+  usePeriod,
+} from "../shared/period.tsx";
+import { EmptyState, ErrorNotice, PageTitle, StatCard } from "../shared/ui.tsx";
+import { EntryDrawer } from "./entry-drawer.tsx";
+import {
+  TransactionFeed,
+  TransactionFilters,
+  type TransactionFilterValues,
+} from "./transaction-feed.tsx";
+
+const filterKeys = [
+  "search",
+  "type",
+  "categoryId",
+  "min",
+  "max",
+  "sort",
+  "descending",
+];
+const pageSize = 50;
+
 export function Transactions() {
   const { t, i18n } = useTranslation();
+  const settings = useSettings().data;
+  const currency = settings?.defaultCurrency ?? "EUR";
+  const money = useMoney(currency);
   const refresh = useRefresh("transactions");
-  const [filters, setFilters] = useState<Record<string, string>>({
-    sort: "date",
-    descending: "true",
+  const [params, setParams] = useSearchParams();
+  const [period, setPeriod] = usePeriod(currentPeriod(settings?.timezone));
+  const filters: TransactionFilterValues = Object.fromEntries(
+    filterKeys.flatMap((key) => {
+      const value = params.get(key);
+      return value ? [[key, value]] : [];
+    }),
+  );
+  const setFilters = (next: TransactionFilterValues) =>
+    setParams(
+      (old) => {
+        const updated = new URLSearchParams(old);
+        for (const key of filterKeys) {
+          if (next[key]) updated.set(key, next[key]);
+          else updated.delete(key);
+        }
+        return updated;
+      },
+      { replace: true },
+    );
+  const deferredFilters = useDeferredValue(filters);
+  const minor = (value: string | undefined) => {
+    if (!value) return undefined;
+    try {
+      return parseAmount(value, currency).toString();
+    } catch {
+      return undefined;
+    }
+  };
+  const range = periodRange(period);
+  const query = new URLSearchParams(
+    Object.entries({
+      search: deferredFilters["search"],
+      type: deferredFilters["type"],
+      categoryId: deferredFilters["categoryId"],
+      minMinorUnits: minor(deferredFilters["min"]),
+      maxMinorUnits: minor(deferredFilters["max"]),
+      sort: deferredFilters["sort"] ?? "date",
+      descending: deferredFilters["descending"] ?? "true",
+      startDate: range.startDate,
+      endDate: range.endDate,
+    }).filter((entry): entry is [string, string] => Boolean(entry[1])),
+  ).toString();
+  const list = useInfiniteQuery({
+    queryKey: ["transactions", query],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      getMessage(
+        `transactions?${query}&page=${pageParam}&pageSize=${pageSize}`,
+        FinanceResponseSchema,
+      ),
+    getNextPageParam: (last) => {
+      const page = last.pagination?.page ?? 1;
+      return page * pageSize < (last.pagination?.total ?? 0)
+        ? page + 1
+        : undefined;
+    },
   });
-  const [page, setPage] = useState(1);
-  const [viewing, setViewing] = useState<Transaction>();
+  const rows = list.data?.pages.flatMap((page) => page.transactions) ?? [];
+  const totals = list.data?.pages[0]?.totals ?? [];
+  const primary = totals.find((total) => total.currencyCode === currency) ??
+    totals[0] ?? {
+      currencyCode: currency,
+      income: 0n,
+      expenses: 0n,
+      netSavings: 0n,
+      count: 0,
+    };
+  const others = totals.filter(
+    (total) => total.currencyCode !== primary.currencyCode,
+  );
+  const [editing, setEditing] = useState<Transaction>();
   const [deleting, setDeleting] = useState<Transaction>();
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const params = new URLSearchParams({
-    ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)),
-    page: String(page),
-    pageSize: "20",
-  });
-  const query = useQuery({
-    queryKey: ["transactions", params.toString()],
-    queryFn: () => getMessage(`transactions?${params}`, FinanceResponseSchema),
-  });
-  const totals = (query.data?.transactions ?? []).reduce(
-    (result, transaction) => {
-      const amount = transaction.amount?.minorUnits ?? 0n;
-      if (transaction.type === TransactionType.INCOME) result.income += amount;
-      else result.expenses += amount;
-      return result;
-    },
-    { income: 0n, expenses: 0n },
-  );
-  const currency = query.data?.transactions[0]?.amount?.currencyCode ?? "EUR";
-  const money = (value: bigint) => formatMoney(value, currency, i18n.language);
-  async function mutate(action: () => Promise<unknown>) {
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
+  const loadMore = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  async function remove() {
+    if (!deleting) return;
     setBusy(true);
     setError(undefined);
     try {
-      await action();
+      await request(`transactions/${deleting.id}`, "DELETE", undefined, {
+        "if-match": String(deleting.version),
+      });
       refresh();
       setDeleting(undefined);
-      setViewing(undefined);
     } catch (e) {
       setError(e);
     } finally {
       setBusy(false);
     }
   }
+  const filtered = Object.keys(filters).some(
+    (key) => !["sort", "descending"].includes(key),
+  );
+  const scope = periodLabel(period, i18n.language, t("allTime"));
   return (
     <>
-      <section className="finance-hero">
-        <div>
-          <div className="finance-eyebrow">
-            {new Intl.DateTimeFormat(undefined, {
-              month: "long",
-              year: "numeric",
-            }).format(new Date())}
-          </div>
-          <h1>{t("transactions")}</h1>
-        </div>
-        <div>
-          <Space wrap>
+      <PageTitle
+        title={t("transactions")}
+        subtitle={t("transactionsDescription")}
+        controls={
+          <PeriodPicker
+            id="transactions-period"
+            period={period}
+            onChange={setPeriod}
+            modes={["month", "year", "all"]}
+            {...(settings?.timezone ? { timezone: settings.timezone } : {})}
+          />
+        }
+        actions={
+          <Dropdown
+            menu={{
+              items: [
+                {
+                  key: "csv",
+                  label: (
+                    <Typography.Link
+                      id="transaction-export-csv"
+                      href="/api/v1/export?format=csv"
+                    >
+                      {t("exportCsv")}
+                    </Typography.Link>
+                  ),
+                },
+                {
+                  key: "json",
+                  label: (
+                    <Typography.Link
+                      id="transaction-export-json"
+                      href="/api/v1/export?format=json"
+                    >
+                      {t("exportJson")}
+                    </Typography.Link>
+                  ),
+                },
+              ],
+            }}
+          >
             <Button
-              id="transaction-create-button"
-              type="primary"
-              className="finance-new-transaction"
-              onClick={() =>
-                window.dispatchEvent(new Event("finance:create-transaction"))
-              }
+              id="transaction-export-button"
+              icon={<DownloadOutlined aria-hidden />}
             >
-              + {t("addTransaction")}
+              {t("export")}
             </Button>
-            <Dropdown
-              menu={{
-                items: [
-                  {
-                    key: "csv",
-                    label: (
-                      <Typography.Link
-                        id="transaction-export-csv"
-                        href="/api/v1/export?format=csv"
-                      >
-                        {t("exportCsv")}
-                      </Typography.Link>
-                    ),
-                  },
-                  {
-                    key: "json",
-                    label: (
-                      <Typography.Link
-                        id="transaction-export-json"
-                        href="/api/v1/export?format=json"
-                      >
-                        {t("exportJson")}
-                      </Typography.Link>
-                    ),
-                  },
-                ],
-              }}
-            >
-              <Button
-                id="transaction-export-button"
-                icon={<DownloadOutlined aria-hidden />}
-              >
-                {t("export")}
-              </Button>
-            </Dropdown>
-          </Space>
-        </div>
+          </Dropdown>
+        }
+      />
+      <section className="finance-stat-grid" id="transactions-summary">
+        <StatCard
+          id="transactions-total-income"
+          label={t("income")}
+          value={money(primary.income, primary.currencyCode)}
+          caption={scope}
+          tone="income"
+        />
+        <StatCard
+          id="transactions-total-expenses"
+          label={t("expenses")}
+          value={money(primary.expenses, primary.currencyCode)}
+          caption={scope}
+          tone="expense"
+        />
+        <StatCard
+          id="transactions-total-net"
+          label={t("netSavings")}
+          value={money(primary.netSavings, primary.currencyCode)}
+          caption={t("transactionCount", { count: primary.count })}
+          tone={primary.netSavings < 0n ? "negative" : "positive"}
+        />
       </section>
-      <section className="transactions-summary">
-        <Card className="finance-mini">
-          <span className="finance-muted">{t("income")}</span>
-          <strong className="finance-positive">{money(totals.income)}</strong>
-        </Card>
-        <Card className="finance-mini">
-          <span className="finance-muted">{t("expenses")}</span>
-          <strong className="finance-expense">{money(totals.expenses)}</strong>
-        </Card>
-        <Card className="finance-mini">
-          <span className="finance-muted">{t("netSavings")}</span>
-          <strong className="finance-positive">
-            {money(totals.income - totals.expenses)}
-          </strong>
-        </Card>
-      </section>
-      <Card className="finance-panel finance-transactions-panel finance-list-panel">
-        {error || query.error ? (
-          <ErrorNotice error={error ?? query.error} />
+      {others.length > 0 && (
+        <p className="finance-other-currencies" id="transactions-other-totals">
+          {t("otherCurrencies")}:{" "}
+          {others
+            .map(
+              (total) =>
+                `${total.currencyCode} ${money(total.netSavings, total.currencyCode)}`,
+            )
+            .join(" · ")}
+        </p>
+      )}
+      <section className="finance-surface finance-transactions-panel">
+        <TransactionFilters filters={filters} onChange={setFilters} />
+        {error || list.error ? (
+          <ErrorNotice error={error ?? list.error} />
         ) : null}
         <TransactionFeed
-          rows={query.data?.transactions ?? []}
-          loading={query.isPending}
-          onView={setViewing}
-          filters={filters}
-          onChange={(next) => {
-            setFilters(next);
-            setPage(1);
-          }}
-          pagination={{
-            current: page,
-            total: query.data?.pagination?.total ?? 0,
-            onChange: setPage,
-          }}
+          rows={rows}
+          loading={list.isPending}
+          onOpen={setEditing}
+          onReachEnd={loadMore}
+          empty={
+            <EmptyState
+              title={t(filtered ? "noMatchingTransactions" : "noTransactions")}
+              description={t(
+                filtered ? "noMatchingTransactionsHelp" : "noTransactionsHelp",
+              )}
+              action={
+                filtered ? (
+                  <Button
+                    id="transaction-clear-filters"
+                    onClick={() => setFilters({})}
+                  >
+                    {t("clearFilters")}
+                  </Button>
+                ) : (
+                  <Button
+                    type="primary"
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new Event("finance:create-transaction"),
+                      )
+                    }
+                  >
+                    {t("newTransaction")}
+                  </Button>
+                )
+              }
+            />
+          }
+          footer={
+            hasNextPage ? (
+              <div className="finance-feed-more">
+                <Button
+                  id="transaction-load-more"
+                  loading={isFetchingNextPage}
+                  onClick={loadMore}
+                >
+                  {t("loadMore")}
+                </Button>
+              </div>
+            ) : null
+          }
         />
-      </Card>
-      <TransactionDetailsDrawer
-        transaction={viewing}
-        onClose={() => setViewing(undefined)}
-        onDelete={setDeleting}
+      </section>
+      <EntryDrawer
+        draft={
+          editing ? { resource: "transactions", entity: editing } : undefined
+        }
+        onClose={() => setEditing(undefined)}
+        onDelete={() => {
+          setDeleting(editing);
+          setEditing(undefined);
+        }}
       />
       <Modal
         title={t("deleteTransaction")}
@@ -182,12 +310,7 @@ export function Transactions() {
           loading: busy,
         }}
         onOk={() => {
-          if (deleting)
-            void mutate(() =>
-              request(`transactions/${deleting.id}`, "DELETE", undefined, {
-                "if-match": String(deleting.version),
-              }),
-            );
+          void remove();
         }}
       >
         <Typography.Paragraph>{t("deleteConfirmation")}</Typography.Paragraph>

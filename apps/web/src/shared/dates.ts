@@ -1,23 +1,28 @@
-import type { Date as FinancialDate } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
-import { dateString } from "../../../../packages/domain/src/finance.ts";
-/** Format a date-only value without shifting it across timezones. */
-export function formatDate(
-  date: FinancialDate | undefined,
+function localDay(offset: number): string {
+  const day = new Date();
+  day.setDate(day.getDate() + offset);
+  return [
+    day.getFullYear(),
+    String(day.getMonth() + 1).padStart(2, "0"),
+    String(day.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+/** "Today", "Yesterday", or a short weekday and date such as "Mon, 8 Dec". */
+export function formatDayHeading(
+  iso: string,
   locale: string,
-  pattern: string,
+  t: (key: string) => string,
 ): string {
-  const instant = new Date(`${dateString(date)}T12:00:00Z`);
-  const parts = new Intl.DateTimeFormat(locale, {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
+  if (iso === localDay(0)) return t("today");
+  if (iso === localDay(-1)) return t("yesterday");
+  const instant = new Date(`${iso}T12:00:00Z`);
+  const sameYear = iso.slice(0, 4) === localDay(0).slice(0, 4);
+  return new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
     timeZone: "UTC",
-  }).formatToParts(instant);
-  const part = (type: string) =>
-    parts.find((p) => p.type === type)?.value ?? "";
-  if (pattern === "dd/MM/yyyy")
-    return `${part("day")}/${part("month")}/${part("year")}`;
-  if (pattern === "MM/dd/yyyy")
-    return `${part("month")}/${part("day")}/${part("year")}`;
-  return `${part("year")}-${part("month")}-${part("day")}`;
+  }).format(instant);
 }

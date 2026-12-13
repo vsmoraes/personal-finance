@@ -1,18 +1,14 @@
-import { CloseOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 
-import {
-  Button,
-  ConfigProvider,
-  Modal,
-  Space,
-  Typography,
-} from "../../shared/design-system.tsx";
+import { ConfigProvider, Drawer, Grid } from "../../shared/design-system.tsx";
 import { EntityForm } from "../entity-form.tsx";
 import { TransactionForm } from "../transaction-form.tsx";
 import type { EntryDraft } from "./entry-draft.ts";
 
-/** The sole presentation surface for creating and editing a resource. */
+/**
+ * The sole surface for creating and editing a resource: a side drawer on
+ * wide screens and a bottom sheet on phones, with actions always visible.
+ */
 export function EntryDrawer({
   draft,
   onClose,
@@ -23,33 +19,33 @@ export function EntryDrawer({
   onDelete?: () => void;
 }) {
   const { t } = useTranslation();
+  const wide = Grid.useBreakpoint().md ?? true;
+  const title =
+    draft?.resource === "transactions"
+      ? t(draft.entity ? "editTransaction" : "newTransaction")
+      : t(`${draft?.entity ? "editEntity" : "newEntity"}.${draft?.resource}`);
   return (
-    <Modal
+    <Drawer
       open={Boolean(draft)}
-      onCancel={onClose}
-      centered
-      width={620}
+      onClose={onClose}
+      placement={wide ? "right" : "bottom"}
+      {...(wide ? { width: 480 } : { height: "auto" })}
       destroyOnHidden
-      closable={false}
-      footer={null}
-      className="finance-frosted-modal finance-entry-modal"
-      title={
-        <div className="finance-drawer-head">
-          <span className="finance-eyebrow">
-            {draft?.resource === "transactions"
-              ? t(draft.entity ? "editTransaction" : "addTransaction")
-              : t(draft?.entity ? "edit" : "create")}
-          </span>
-          <Button
-            id="entry-drawer-close"
-            type="text"
-            shape="circle"
-            icon={<CloseOutlined />}
-            onClick={onClose}
-            aria-label={t("cancel")}
-          />
-        </div>
+      title={title}
+      closeIcon={null}
+      extra={
+        <button
+          id="entry-drawer-close"
+          type="button"
+          className="finance-sheet-close"
+          onClick={onClose}
+          aria-label={t("close")}
+        >
+          ×
+        </button>
       }
+      className="finance-sheet finance-entry-sheet"
+      rootClassName="finance-sheet-root"
     >
       {draft && (
         <ConfigProvider
@@ -57,44 +53,27 @@ export function EntryDrawer({
             trigger?.parentElement ?? document.body
           }
         >
-          <Space direction="vertical" size="large" style={{ width: "100%" }}>
-            <Typography.Paragraph type="secondary">
-              {t(
-                draft.resource === "transactions"
-                  ? "transactionEntryHelp"
-                  : `${draft.resource}Description`,
-              )}
-            </Typography.Paragraph>
-            {draft.resource === "transactions" ? (
-              <TransactionForm
-                key={`transactions:${draft.entity?.id ?? "new"}`}
-                {...(draft.entity ? { transaction: draft.entity } : {})}
-                onSaved={onClose}
-                onCancel={onClose}
-              />
-            ) : (
-              <EntityForm
-                key={`${draft.resource}:${draft.entity?.id ?? "new"}`}
-                resource={draft.resource}
-                entity={draft.entity}
-                onSaved={onClose}
-                onCancel={onClose}
-              />
-            )}
-            {draft.entity && onDelete && (
-              <Button
-                id="entry-delete-button"
-                danger
-                className="finance-danger-button"
-                block
-                onClick={onDelete}
-              >
-                {t("delete")}
-              </Button>
-            )}
-          </Space>
+          {draft.resource === "transactions" ? (
+            <TransactionForm
+              key={`transactions:${draft.entity?.id ?? "new"}`}
+              {...(draft.entity ? { transaction: draft.entity } : {})}
+              onSaved={onClose}
+              onCancel={onClose}
+              {...(draft.entity && onDelete ? { onDelete } : {})}
+            />
+          ) : (
+            <EntityForm
+              key={`${draft.resource}:${draft.entity?.id ?? "new"}`}
+              resource={draft.resource}
+              entity={draft.entity}
+              {...(draft.initial ? { initial: draft.initial } : {})}
+              onSaved={onClose}
+              onCancel={onClose}
+              {...(draft.entity && onDelete ? { onDelete } : {})}
+            />
+          )}
         </ConfigProvider>
       )}
-    </Modal>
+    </Drawer>
   );
 }

@@ -1,27 +1,35 @@
 import {
-  AppstoreOutlined,
   BarChartOutlined,
   DashboardOutlined,
+  ImportOutlined,
   MenuOutlined,
+  PlusOutlined,
   SettingOutlined,
   SwapOutlined,
   WalletOutlined,
 } from "@ant-design/icons";
+import { create } from "@bufbuild/protobuf";
 import { useQuery } from "@tanstack/react-query";
 import en from "antd/locale/en_US.js";
 import es from "antd/locale/es_ES.js";
 import pt from "antd/locale/pt_BR.js";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Route, Routes, useLocation } from "react-router";
+import { Link, Navigate, Route, Routes, useLocation } from "react-router";
 
+import {
+  type Settings,
+  SettingsSchema,
+} from "../../../packages/contracts/src/finance/v1/finance_pb.ts";
+import { Budgets } from "./features/budgets.tsx";
 import { Configuration } from "./features/configuration.tsx";
 import { type EntryDraft, EntryDrawer } from "./features/entry-drawer.tsx";
 import { Imports } from "./features/imports.tsx";
-import { Reports } from "./features/reports.tsx";
+import { Overview } from "./features/overview.tsx";
+import { CategoryReport, YearReport } from "./features/reports.tsx";
 import { SettingsPage } from "./features/settings.tsx";
 import { Transactions } from "./features/transactions.tsx";
-import { useSettings } from "./shared/api.ts";
+import { saveMessage, useRefresh, useSettings } from "./shared/api.ts";
 import {
   type AuthUser,
   currentSession,
@@ -33,12 +41,15 @@ import {
   App as AntApp,
   Button,
   ConfigProvider,
+  Drawer,
 } from "./shared/design-system.tsx";
 import {
   applyDesignSystemTheme,
   designSystemTheme,
 } from "./shared/design-system.tsx";
-import { ErrorNotice, Loading, Retry } from "./shared/ui.tsx";
+import { ThemePreviewContext } from "./shared/theme-preview.ts";
+import { ErrorNotice, Loading, NotFound, Retry } from "./shared/ui.tsx";
+
 export function App() {
   const session = useQuery({
     queryKey: ["session"],
@@ -49,10 +60,43 @@ export function App() {
   if (session.isError) return <LoginPage />;
   return <AuthenticatedApp user={session.data.user} />;
 }
+
+/** On first use, replace the seeded UTC timezone with the browser's own. */
+function useDetectedTimezone(settings: Settings | undefined) {
+  const refresh = useRefresh("settings");
+  const attempted = useRef(false);
+  useEffect(() => {
+    if (!settings || attempted.current) return;
+    attempted.current = true;
+    const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (
+      settings.version !== 1 ||
+      settings.timezone !== "UTC" ||
+      !detected ||
+      detected === "UTC"
+    )
+      return;
+    void saveMessage(
+      "settings",
+      SettingsSchema,
+      create(SettingsSchema, { ...settings, timezone: detected }),
+      "PATCH",
+    )
+      .then(refresh)
+      .catch(() => undefined);
+  }, [settings, refresh]);
+}
+
 function AuthenticatedApp({ user }: { user: AuthUser }) {
   const { t, i18n } = useTranslation();
   const settingsQuery = useSettings();
-  const settings = settingsQuery.data;
+  const [preview, setPreview] = useState<Partial<Settings>>();
+  const settings = useMemo(
+    () =>
+      settingsQuery.data ? { ...settingsQuery.data, ...preview } : undefined,
+    [settingsQuery.data, preview],
+  );
+  useDetectedTimezone(settingsQuery.data);
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
@@ -93,42 +137,39 @@ function AuthenticatedApp({ user }: { user: AuthUser }) {
       </>
     );
   return (
-    <ConfigProvider
-      locale={
-        i18n.language === "es"
-          ? es.default
-          : i18n.language === "pt-BR"
-            ? pt.default
-            : en.default
-      }
-      theme={designSystemTheme(settings, dark)}
-    >
-      <AntApp>
-        <Workspace
-          dark={dark}
-          user={user}
-          {...(custom
-            ? { sidebarAccent: settings?.customSidebarAccent || "#1677FF" }
-            : {})}
-        />
-      </AntApp>
-    </ConfigProvider>
+    <ThemePreviewContext.Provider value={setPreview}>
+      <ConfigProvider
+        locale={
+          i18n.language === "es"
+            ? es.default
+            : i18n.language === "pt-BR"
+              ? pt.default
+              : en.default
+        }
+        theme={designSystemTheme(settings, dark)}
+      >
+        <AntApp>
+          <Workspace dark={dark} user={user} />
+        </AntApp>
+      </ConfigProvider>
+    </ThemePreviewContext.Provider>
   );
 }
-function Workspace({
-  dark,
-  user,
-}: {
-  dark: boolean;
-  user: AuthUser;
-  sidebarAccent?: string;
-}) {
+
+const settingsPaths = [
+  "/settings",
+  "/categories",
+  "/recurring-commitments",
+  "/categorization-rules",
+  "/scenarios",
+];
+const reportPaths = ["/reports", "/category-report"];
+
+function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
   const { t } = useTranslation();
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
   const [draft, setDraft] = useState<EntryDraft>();
-  const [openNavGroup, setOpenNavGroup] = useState<string | null>(null);
-  const [profileOpen, setProfileOpen] = useState(false);
   useEffect(() => {
     const createTransaction = () => setDraft({ resource: "transactions" });
     window.addEventListener("finance:create-transaction", createTransaction);
@@ -138,167 +179,114 @@ function Workspace({
         createTransaction,
       );
   }, []);
-  const nav = [
-    {
-      label: t("workspace"),
-      icon: DashboardOutlined,
-      items: [
-        ["/", t("dashboard"), DashboardOutlined],
-        ["/transactions", t("transactions"), SwapOutlined],
-        ["/imports", t("imports"), AppstoreOutlined],
-      ],
-    },
-    {
-      label: t("planning"),
-      icon: WalletOutlined,
-      items: [
-        ["/budgets", t("budgets"), WalletOutlined],
-        ["/forecast", t("forecast"), BarChartOutlined],
-        ["/scenarios", t("scenarios"), AppstoreOutlined],
-      ],
-    },
-    {
-      label: t("insights"),
-      icon: BarChartOutlined,
-      items: [
-        ["/category-report", t("categoryReport"), BarChartOutlined],
-        ["/monthly", t("monthly"), BarChartOutlined],
-      ],
-    },
-    {
-      label: t("organization"),
-      icon: AppstoreOutlined,
-      items: [
-        ["/categories", t("categoriesTitle"), AppstoreOutlined],
-        ["/recurring-commitments", t("recurring-commitments"), SwapOutlined],
-        ["/categorization-rules", t("categorization-rules"), AppstoreOutlined],
-        ["/settings", t("settings"), SettingOutlined],
-      ],
-    },
-  ] as {
-    label: string;
-    icon: typeof DashboardOutlined;
-    items: [string, string, typeof DashboardOutlined][];
-  }[];
-  const mobileNavigation = [
+  const isActive = (path: string) =>
+    path === "/reports"
+      ? reportPaths.includes(location.pathname)
+      : path === "/settings"
+        ? settingsPaths.includes(location.pathname)
+        : location.pathname === path;
+  const primary = [
     {
       path: "/",
+      id: "overview",
       label: t("dashboard"),
-      icon: DashboardOutlined,
-      active: location.pathname === "/",
+      Icon: DashboardOutlined,
     },
     {
       path: "/transactions",
+      id: "transactions",
       label: t("transactions"),
-      icon: SwapOutlined,
-      active: location.pathname === "/transactions",
+      Icon: SwapOutlined,
     },
     {
-      path: "/category-report",
-      label: t("insights"),
-      icon: BarChartOutlined,
-      active: ["/category-report", "/monthly"].includes(location.pathname),
+      path: "/budgets",
+      id: "budgets",
+      label: t("budgets"),
+      Icon: WalletOutlined,
+    },
+    {
+      path: "/reports",
+      id: "reports",
+      label: t("reports"),
+      Icon: BarChartOutlined,
+    },
+    {
+      path: "/imports",
+      id: "imports",
+      label: t("imports"),
+      Icon: ImportOutlined,
     },
   ];
-  const desktopNavigation = (
-    <nav className="finance-nav finance-groups">
-      {nav.map((group) => (
-        <div
-          className={`finance-group ${group.items.some(([path]) => path === location.pathname) ? "active" : ""}`}
-          key={group.label}
-          onMouseEnter={() => {
-            setProfileOpen(false);
-            setOpenNavGroup(group.label);
-          }}
-          onFocus={() => {
-            setProfileOpen(false);
-            setOpenNavGroup(group.label);
-          }}
-        >
-          <Button
-            id={`nav-group-${group.label.toLowerCase()}`}
-            type="text"
-            htmlType="button"
-            aria-expanded={openNavGroup === group.label}
-            onClick={() => {
-              setProfileOpen(false);
-              setOpenNavGroup((open) =>
-                open === group.label ? null : group.label,
-              );
-            }}
-          >
-            <group.icon />
-            {group.label}
-          </Button>
-          <div
-            className={`finance-drop ${openNavGroup === group.label ? "is-open" : ""}`}
-          >
-            {group.items.map(([path, label, Icon]) => (
-              <Link
-                id={`nav-link-${path === "/" ? "overview" : path.slice(1)}`}
-                key={path}
-                to={path}
-                onClick={() => setOpenNavGroup(null)}
-              >
-                <Icon />
-                {label}
-              </Link>
-            ))}
-          </div>
-        </div>
-      ))}
-    </nav>
-  );
+  const newTransaction = () => setDraft({ resource: "transactions" });
   return (
     <div
       className={`finance-shell ${dark ? "finance-dark" : ""} ${location.pathname === "/" ? "finance-overview-shell" : ""}`}
     >
-      <header
-        className={`finance-topbar finance-glass ${openNavGroup || profileOpen ? "is-expanded" : ""}`}
-        onMouseLeave={() => {
-          setOpenNavGroup(null);
-          setProfileOpen(false);
-        }}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) {
-            setOpenNavGroup(null);
-            setProfileOpen(false);
-          }
-        }}
-      >
+      <header className="finance-topbar finance-glass">
         <Link to="/" className="finance-brand">
-          <i />
+          <i className="finance-brand-mark" aria-hidden />
           {t("appName")}
         </Link>
-        {desktopNavigation}
+        <nav className="finance-nav" aria-label={t("mainNavigation")}>
+          {primary.map(({ path, id, label, Icon }) => (
+            <Link
+              id={`nav-link-${id}`}
+              key={path}
+              to={path}
+              className={isActive(path) ? "active" : ""}
+              aria-current={isActive(path) ? "page" : undefined}
+            >
+              <Icon aria-hidden />
+              {label}
+            </Link>
+          ))}
+        </nav>
         <div className="finance-topbar-spacer" aria-hidden="true" />
-        <UserPhoto
-          user={user}
-          compact
-          expanded={profileOpen}
-          onOpen={() => {
-            setOpenNavGroup(null);
-            setProfileOpen(true);
-          }}
-        />
+        <Button
+          id="topbar-new-transaction"
+          className="finance-topbar-new"
+          type="primary"
+          icon={<PlusOutlined />}
+          onClick={newTransaction}
+          aria-label={t("newTransaction")}
+        >
+          <span className="finance-topbar-new-label">
+            {t("newTransaction")}
+          </span>
+        </Button>
+        <Link
+          id="nav-link-settings"
+          to="/settings"
+          className={`finance-topbar-icon ${isActive("/settings") ? "active" : ""}`}
+          aria-label={t("settings")}
+          aria-current={isActive("/settings") ? "page" : undefined}
+          title={t("settings")}
+        >
+          <SettingOutlined />
+        </Link>
+        <UserPhoto user={user} compact />
       </header>
       <main
         id={`page-${location.pathname === "/" ? "overview" : location.pathname.slice(1)}`}
         className="finance-content"
       >
         <Routes>
-          <Route path="/" element={<Reports />} />
+          <Route path="/" element={<Overview />} />
           <Route path="/transactions" element={<Transactions />} />
-          <Route path="/monthly" element={<Reports kind="monthly" />} />
+          <Route path="/budgets" element={<Budgets />} />
+          <Route path="/reports" element={<YearReport />} />
           <Route
-            path="/category-report"
-            element={<Reports kind="categories" />}
+            path="/monthly"
+            element={<Navigate replace to={`/reports${location.search}`} />}
           />
-          <Route path="/forecast" element={<Reports kind="forecast" />} />
+          <Route
+            path="/forecast"
+            element={<Navigate replace to={`/reports${location.search}`} />}
+          />
+          <Route path="/category-report" element={<CategoryReport />} />
           {(
             [
               "categories",
-              "budgets",
               "recurring-commitments",
               "categorization-rules",
               "scenarios",
@@ -312,95 +300,122 @@ function Workspace({
           ))}
           <Route path="/imports" element={<Imports />} />
           <Route path="/settings" element={<SettingsPage />} />
-          <Route path="*" element={<Reports />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
       <EntryDrawer draft={draft} onClose={() => setDraft(undefined)} />
-      <nav className="finance-mobilebar finance-glass">
-        {mobileNavigation.map(({ path, label, icon: Icon, active }) => {
-          return (
-            <Link
-              id={`mobile-nav-${path === "/" ? "overview" : path === "/category-report" ? "insights" : path.slice(1)}`}
-              key={path}
-              to={path}
-              className={active ? "active" : ""}
-            >
-              <Icon />
-              <span>{label}</span>
-            </Link>
-          );
-        })}
+      <nav
+        className="finance-mobilebar finance-glass"
+        aria-label={t("mainNavigation")}
+      >
+        {[primary[0]!, primary[1]!].map(({ path, id, label, Icon }) => (
+          <Link
+            id={`mobile-nav-${id}`}
+            key={path}
+            to={path}
+            className={isActive(path) ? "active" : ""}
+          >
+            <Icon aria-hidden />
+            <span>{label}</span>
+          </Link>
+        ))}
+        <Button
+          id="mobile-new-transaction"
+          className="finance-mobile-add"
+          type="primary"
+          shape="circle"
+          icon={<PlusOutlined />}
+          aria-label={t("newTransaction")}
+          onClick={newTransaction}
+        />
+        <Link
+          id="mobile-nav-reports"
+          to="/reports"
+          className={isActive("/reports") ? "active" : ""}
+        >
+          <BarChartOutlined aria-hidden />
+          <span>{t("reports")}</span>
+        </Link>
         <Button
           id="mobile-more-button"
           type="text"
           htmlType="button"
           className={
-            moreOpen || !mobileNavigation.some(({ active }) => active)
+            moreOpen ||
+            !["/", "/transactions", "/reports"].some((path) => isActive(path))
               ? "active"
               : ""
           }
           onClick={() => setMoreOpen(true)}
         >
-          <MenuOutlined />
+          <MenuOutlined aria-hidden />
           <span>{t("more")}</span>
         </Button>
       </nav>
-      {moreOpen && (
-        <div
-          className="finance-more-overlay"
-          role="button"
-          tabIndex={0}
-          onClick={() => setMoreOpen(false)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" || event.key === "Enter")
-              setMoreOpen(false);
-          }}
-        >
-          <section
-            id="mobile-more-sheet"
-            className="finance-more-sheet"
-            role="dialog"
-            aria-modal="true"
-            tabIndex={-1}
+      <Drawer
+        open={moreOpen}
+        placement="bottom"
+        height="auto"
+        onClose={() => setMoreOpen(false)}
+        title={t("more")}
+        closeIcon={null}
+        extra={
+          <button
+            type="button"
+            className="finance-sheet-close"
+            onClick={() => setMoreOpen(false)}
+            aria-label={t("close")}
           >
-            <div className="finance-sheet-head">
-              <strong>{t("more")}</strong>
-              <Button
-                type="text"
-                htmlType="button"
-                aria-label={t("cancel")}
+            ×
+          </button>
+        }
+        className="finance-sheet finance-more-sheet"
+        rootClassName="finance-sheet-root"
+        id="mobile-more-sheet"
+      >
+        <div className="finance-menu-grid">
+          {[
+            ["/budgets", t("budgets"), WalletOutlined],
+            ["/imports", t("imports"), ImportOutlined],
+            ["/category-report", t("categoryReport"), BarChartOutlined],
+            ["/settings", t("settings"), SettingOutlined],
+          ].map(([path, label, Icon]) => {
+            const ItemIcon = Icon as typeof SettingOutlined;
+            return (
+              <Link
+                id={`mobile-more-link-${String(path).slice(1)}`}
+                key={String(path)}
+                to={String(path)}
                 onClick={() => setMoreOpen(false)}
               >
-                ×
-              </Button>
-            </div>
-            {nav.map((group) => {
-              const Icon = group.icon;
-              return (
-                <div key={group.label}>
-                  <div className="finance-section-label">
-                    <Icon /> {group.label}
-                  </div>
-                  <div className="finance-menu-grid">
-                    {group.items.map(([path, label, ItemIcon]) => (
-                      <Link
-                        id={`mobile-more-link-${path === "/" ? "overview" : path.slice(1)}`}
-                        key={path}
-                        to={path}
-                        onClick={() => setMoreOpen(false)}
-                      >
-                        <ItemIcon /> {label}
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-            <UserPhoto user={user} />
-            <SignOutButton id="mobile-sign-out-button" />
-          </section>
+                <ItemIcon aria-hidden /> {String(label)}
+              </Link>
+            );
+          })}
         </div>
-      )}
+        <div className="finance-section-label">{t("organization")}</div>
+        <div className="finance-menu-grid">
+          {[
+            ["/categories", t("categoriesTitle")],
+            ["/recurring-commitments", t("recurring-commitments")],
+            ["/categorization-rules", t("categorization-rules")],
+            ["/scenarios", t("scenarios")],
+          ].map(([path, label]) => (
+            <Link
+              id={`mobile-more-link-${String(path).slice(1)}`}
+              key={path}
+              to={String(path)}
+              onClick={() => setMoreOpen(false)}
+            >
+              {label}
+            </Link>
+          ))}
+        </div>
+        <div className="finance-more-account">
+          <UserPhoto user={user} />
+          <SignOutButton id="mobile-sign-out-button" />
+        </div>
+      </Drawer>
     </div>
   );
 }

@@ -30,9 +30,14 @@ import {
 
 import { buildApp } from "../apps/api/src/app.js";
 import { App } from "../apps/web/src/app.js";
+import { Budgets } from "../apps/web/src/features/budgets.js";
 import { Configuration } from "../apps/web/src/features/configuration.js";
 import { Imports } from "../apps/web/src/features/imports.js";
-import { Reports } from "../apps/web/src/features/reports.js";
+import { Overview } from "../apps/web/src/features/overview.js";
+import {
+  CategoryReport,
+  YearReport,
+} from "../apps/web/src/features/reports.js";
 import { SettingsPage } from "../apps/web/src/features/settings.js";
 import { Transactions } from "../apps/web/src/features/transactions.js";
 import i18n from "../apps/web/src/i18n.js";
@@ -143,6 +148,11 @@ afterEach(async () => {
   await backend.app.close();
 });
 afterAll(() => server.close());
+const year = new Date().getFullYear();
+/** Pages read their period and filters from the URL, so render them inside a router. */
+function page(node: ReactNode, url = "/") {
+  return <MemoryRouter initialEntries={[url]}>{node}</MemoryRouter>;
+}
 function show(node: ReactNode) {
   return render(
     <QueryClientProvider
@@ -161,7 +171,7 @@ function show(node: ReactNode) {
     </QueryClientProvider>,
   );
 }
-function openCreate(resource: Parameters<typeof Configuration>[0]["resource"]) {
+function openCreate(resource: string) {
   fireEvent.click(document.getElementById(`${resource}-create-button`)!);
 }
 async function seed() {
@@ -197,71 +207,105 @@ async function select(
         ...document.querySelectorAll(
           ".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option-content",
         ),
-      ].some((e) => e.textContent === text),
+      ].some((e) => e.textContent?.trim() === text),
     ).toBe(true),
   );
   const choice = [
     ...document.querySelectorAll(
       ".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option-content",
     ),
-  ].find((e) => e.textContent === text);
+  ].find((e) => e.textContent?.trim() === text);
   if (choice) fireEvent.click(choice);
 }
-it.each(["dashboard", "monthly", "categories", "forecast"] as const)(
-  "renders %s with detail rows and summaries",
-  async (kind) => {
+it.each([
+  ["overview", () => <Overview />, `/?period=${year}`],
+  ["year report", () => <YearReport />, `/reports?period=${year}`],
+  [
+    "category report",
+    () => <CategoryReport />,
+    `/category-report?period=${year}`,
+  ],
+] as const)(
+  "renders the %s with detail rows and summaries",
+  async (_name, component, url) => {
     await seed();
-    show(<Reports kind={kind} />);
+    show(page(component(), url));
     await waitFor(() =>
       expect(screen.queryByText("Loading…")).not.toBeInTheDocument(),
     );
-    expect(screen.getAllByText("€12.34").length).toBeGreaterThan(0);
-    if (kind === "categories") await select("Period", "Jan");
+    expect((await screen.findAllByText("€12.34")).length).toBeGreaterThan(0);
   },
 );
+it("switches the category report between months with the period picker", async () => {
+  await seed();
+  show(page(<CategoryReport />, `/category-report?period=${year}-01`));
+  await screen.findAllByText("€12.34");
+  fireEvent.click(screen.getByRole("button", { name: "Next period" }));
+  await screen.findByText(`February ${year}`, { exact: false });
+});
 it("creates a custom category through the real HTTP adapter", async () => {
-  show(<Configuration resource="categories" />);
+  show(page(<Configuration resource="categories" />, "/categories"));
   await screen.findByText("Groceries");
   openCreate("categories");
   const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).queryByLabelText(/Default monthly budget/),
+  ).not.toBeInTheDocument();
   fireEvent.change(within(dialog).getByLabelText("Name"), {
     target: { value: "Custom category" },
   });
-  fireEvent.change(within(dialog).getByLabelText(/Default monthly budget/), {
-    target: { value: "10.00" },
-  });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Create category" }),
+  );
   await screen.findByText("Custom category");
-  const card = screen.getByText("Custom category").closest("tr");
-  expect(card).not.toBeNull();
+  const row = screen.getByText("Custom category").closest("tr");
+  expect(row).not.toBeNull();
+});
+it("creates a budget from the budgets page and rejects a duplicate", async () => {
+  show(page(<Budgets />, "/budgets"));
+  await screen.findByText("No budgets for this month");
+  openCreate("budgets");
+  const dialog = await screen.findByRole("dialog");
+  const scope = within(dialog);
+  await select("Category", "Groceries", scope);
+  fireEvent.change(scope.getByLabelText("Amount"), {
+    target: { value: "20.00" },
+  });
+  fireEvent.click(scope.getByRole("button", { name: "Create budget" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  await screen.findByText("€0.00 of €20.00", { exact: false });
+  openCreate("budgets");
+  const again = within(await screen.findByRole("dialog"));
+  await select("Category", "Groceries", again);
+  fireEvent.change(again.getByLabelText("Amount"), {
+    target: { value: "30.00" },
+  });
+  fireEvent.click(again.getByRole("button", { name: "Create budget" }));
+  await screen.findByText(/already has a budget starting that month/);
 });
 it.each([
-  "budgets",
-  "recurring-commitments",
-  "categorization-rules",
-  "scenarios",
+  ["recurring-commitments", "No recurring items yet", "Create recurring item"],
+  ["categorization-rules", "No rules yet", "Create rule"],
+  ["scenarios", "No what-if plans yet", "Create plan"],
 ] as const)(
   "creates %s with accessible forms",
-  async (resource) => {
-    show(<Configuration resource={resource} />);
-    await screen.findByText("Nothing here yet.");
+  async (resource, emptyTitle, submit) => {
+    show(page(<Configuration resource={resource} />, `/${resource}`));
+    expect((await screen.findAllByText(emptyTitle)).length).toBeGreaterThan(0);
     openCreate(resource);
     const dialog = await screen.findByRole("dialog");
     const scope = within(dialog);
-    if (
-      resource === "budgets" ||
-      resource === "recurring-commitments" ||
-      resource === "categorization-rules"
-    )
-      await select("Category", "Groceries", scope);
-    if (resource === "budgets" || resource === "recurring-commitments")
+    if (resource !== "scenarios") await select("Category", "Groceries", scope);
+    if (resource === "recurring-commitments") {
       fireEvent.change(scope.getByLabelText("Amount"), {
         target: { value: "20.00" },
       });
-    if (resource === "recurring-commitments")
       fireEvent.change(scope.getByLabelText("Description"), {
         target: { value: "Monthly commitment" },
       });
+    }
     if (resource === "categorization-rules" || resource === "scenarios")
       fireEvent.change(scope.getByLabelText("Name"), {
         target: { value: "Generic configuration" },
@@ -270,7 +314,7 @@ it.each([
       fireEvent.change(scope.getByLabelText("Counterparty contains"), {
         target: { value: "example" },
       });
-    fireEvent.click(scope.getByRole("button", { name: "Save" }));
+    fireEvent.click(scope.getByRole("button", { name: submit }));
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
@@ -278,22 +322,30 @@ it.each([
   5_000,
 );
 it("previews rule application", async () => {
-  show(<Configuration resource="categorization-rules" />);
+  show(
+    page(
+      <Configuration resource="categorization-rules" />,
+      "/categorization-rules",
+    ),
+  );
   fireEvent.click(screen.getByText("Preview rule matches"));
   fireEvent.click(screen.getByLabelText("Allow replacing manual categories"));
   fireEvent.click(screen.getByRole("button", { name: "Preview" }));
   await screen.findByText("Matches: 0");
   fireEvent.click(screen.getByRole("button", { name: "Apply rules" }));
 });
-it("edits a transaction from the history", async () => {
+it("opens a transaction straight into its edit form and saves it", async () => {
   const transaction = await seed();
-  show(<Transactions />);
+  show(page(<Transactions />, "/transactions?period=all"));
   await screen.findByText("Generic entry");
   fireEvent.click(
     document.getElementById(`transaction-row-${transaction.id}`)!,
   );
-  fireEvent.click(document.getElementById("transaction-edit-button")!);
   const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("Edit transaction")).toBeVisible();
+  expect(
+    document.getElementById("transaction-delete-button"),
+  ).toBeInTheDocument();
   fireEvent.change(within(dialog).getByLabelText("Amount"), {
     target: { value: "15.50" },
   });
@@ -303,33 +355,56 @@ it("edits a transaction from the history", async () => {
   );
   await screen.findAllByText("€15.50");
 });
-it("saves settings and translates the application", async () => {
-  show(<SettingsPage />);
+it("totals every transaction in the period, not only the loaded rows", async () => {
+  for (const [index, amount] of ["1000", "2500"].entries())
+    await authenticatedInject({
+      method: "POST",
+      url: "/api/v1/transactions",
+      headers: { "idempotency-key": `totals-${index}` },
+      payload: {
+        date: { year, month: 1, day: index + 1 },
+        type: 2,
+        categoryId: "groceries",
+        amount: { minorUnits: amount, currencyCode: "EUR" },
+        includeInBudget: true,
+      },
+    });
+  show(page(<Transactions />, `/transactions?period=${year}-01`));
   await waitFor(() =>
-    expect(document.getElementById("settings-form")).toBeTruthy(),
+    expect(
+      document.getElementById("transactions-total-expenses"),
+    ).toHaveTextContent("€35.00"),
   );
-  fireEvent.click(document.getElementById("settings-section-display")!);
+  expect(document.getElementById("transactions-total-net")).toHaveTextContent(
+    "2 transactions",
+  );
+});
+it("saves settings and translates the application", async () => {
+  show(page(<SettingsPage />, "/settings"));
   await waitFor(() =>
     expect(document.getElementById("reportYear")).toBeTruthy(),
   );
+  expect(document.getElementById("settings-save-button")).toBeDisabled();
   fireEvent.change(document.getElementById("reportYear")!, {
     target: { value: "2027" },
   });
+  await waitFor(() =>
+    expect(document.getElementById("settings-save-button")).toBeEnabled(),
+  );
   fireEvent.click(document.getElementById("settings-save-button")!);
   await waitFor(() =>
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
+    expect(document.getElementById("settings-save-button")).toBeDisabled(),
   );
-  fireEvent.click(document.getElementById("settings-section-general")!);
   await select("Language", "Español");
   fireEvent.click(document.getElementById("settings-save-button")!);
   await waitFor(() =>
     expect(document.getElementById("settings-save-button")).toHaveTextContent(
-      "Guardar",
+      "Guardar cambios",
     ),
   );
 });
 it("renders import controls, application navigation, and recoverable errors", async () => {
-  show(<Imports />);
+  show(page(<Imports />, "/imports"));
   expect(screen.getByRole("button", { name: "Choose CSV file" })).toBeVisible();
   cleanup();
   show(
@@ -341,6 +416,15 @@ it("renders import controls, application navigation, and recoverable errors", as
   expect(screen.getByTitle("UI Tester")).toBeVisible();
   expect(document.getElementById("page-overview")).toBeVisible();
   cleanup();
+  show(
+    <MemoryRouter initialEntries={["/no-such-page"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Page not found" }),
+  ).toBeVisible();
+  cleanup();
   const retry = vi.fn();
   show(
     <>
@@ -351,8 +435,27 @@ it("renders import controls, application navigation, and recoverable errors", as
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(retry).toHaveBeenCalledOnce();
 });
+it("shows the import source error on the field and keeps the first step", async () => {
+  show(page(<Imports />, "/imports"));
+  const content = "date,amount\n2026-01-01,-12.34";
+  const file = new File([content], "generic.csv", { type: "text/csv" });
+  Object.defineProperty(file, "arrayBuffer", {
+    value: () => Promise.resolve(new TextEncoder().encode(content).buffer),
+  });
+  fireEvent.change(document.querySelector("#import-file-upload input")!, {
+    target: { files: [file] },
+  });
+  await waitFor(() =>
+    expect(document.getElementById("import-detect")).toBeEnabled(),
+  );
+  fireEvent.click(document.getElementById("import-detect")!);
+  await screen.findByText("Enter the bank or account this file comes from.");
+  expect(
+    document.querySelector(".finance-import-steps .ant-steps-item-process"),
+  ).toHaveTextContent("Upload");
+});
 it("uploads, maps, previews and confirms an atomic CSV import", async () => {
-  show(<Imports />);
+  show(page(<Imports />, "/imports"));
   const content =
     "date,amount,counterparty\n2026-01-01,-12.34,Generic CSV entry";
   const file = new File([content], "generic.csv", { type: "text/csv" });
@@ -391,13 +494,13 @@ it("uploads, maps, previews and confirms an atomic CSV import", async () => {
 it("renders network failures for reports, history, settings and configuration", async () => {
   server.use(http.get("*/api/v1/*", () => HttpResponse.error()));
   for (const component of [
-    <Reports key="report" />,
+    <YearReport key="report" />,
     <Transactions key="history" />,
     <SettingsPage key="settings" />,
     <Configuration key="config" resource="categories" />,
   ]) {
-    show(component);
-    await screen.findByRole("alert");
+    show(page(component));
+    expect((await screen.findAllByRole("alert")).length).toBeGreaterThan(0);
     cleanup();
   }
 });
@@ -409,7 +512,7 @@ it("uses the configured report currency without combining original amounts", asy
     url: "/api/v1/transactions",
     headers: { "idempotency-key": "native-currency-ui" },
     payload: {
-      date: { year: new Date().getFullYear(), month: 1, day: 2 },
+      date: { year, month: 1, day: 2 },
       type: 2,
       categoryId: "groceries",
       amount: { minorUnits: "5678", currencyCode: "USD" },
@@ -417,7 +520,7 @@ it("uses the configured report currency without combining original amounts", asy
     },
   });
   expect(response.statusCode).toBe(201);
-  show(<Reports kind="monthly" />);
+  show(page(<YearReport />, `/reports?period=${year}`));
   await screen.findAllByText("€12.34");
   cleanup();
   const settings = JSON.parse(
@@ -430,26 +533,26 @@ it("uses the configured report currency without combining original amounts", asy
     payload: { ...settings, language: "en", defaultCurrency: "USD" },
   });
   expect(updated.statusCode, updated.body).toBe(200);
-  show(<Reports kind="monthly" />);
-  await screen.findByText("USD", {}, { timeout: 3000 });
+  show(page(<YearReport />, `/reports?period=${year}`));
   await screen.findAllByText("$56.78", {}, { timeout: 3000 });
   expect(screen.queryByText("€12.34")).not.toBeInTheDocument();
 });
 
-it("opens the same entry drawer for transactions and categories", async () => {
+it("opens the same entry sheet for transactions and categories", async () => {
   show(
-    <MemoryRouter initialEntries={["/transactions"]}>
+    <MemoryRouter initialEntries={["/transactions?period=all"]}>
       <App />
     </MemoryRouter>,
   );
   await waitFor(() =>
-    expect(document.getElementById("transaction-create-button")).toBeTruthy(),
+    expect(document.getElementById("topbar-new-transaction")).toBeTruthy(),
   );
   expect(
     screen.queryByLabelText("Amount", { exact: true }),
   ).not.toBeInTheDocument();
-  fireEvent.click(document.getElementById("transaction-create-button")!);
+  fireEvent.click(document.getElementById("topbar-new-transaction")!);
   let dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("New transaction")).toBeVisible();
   fireEvent.change(within(dialog).getByLabelText("Amount", { exact: true }), {
     target: { value: "12.34" },
   });
@@ -458,17 +561,23 @@ it("opens the same entry drawer for transactions and categories", async () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
   await screen.findAllByText("€12.34");
-  fireEvent.click(document.getElementById("nav-group-organization")!);
-  fireEvent.click(document.getElementById("nav-link-categories")!);
+  fireEvent.click(document.getElementById("nav-link-settings")!);
+  await waitFor(() =>
+    expect(document.getElementById("settings-tabs-categories")).toBeTruthy(),
+  );
+  fireEvent.click(document.getElementById("settings-tabs-categories")!);
   await waitFor(() =>
     expect(document.getElementById("categories-create-button")).toBeTruthy(),
   );
   fireEvent.click(document.getElementById("categories-create-button")!);
   dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("New category")).toBeVisible();
   fireEvent.change(within(dialog).getByLabelText("Name"), {
     target: { value: "Overview category" },
   });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Create category" }),
+  );
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );

@@ -1,11 +1,5 @@
-import {
-  BgColorsOutlined,
-  CalendarOutlined,
-  ControlOutlined,
-  ImportOutlined,
-} from "@ant-design/icons";
 import { create } from "@bufbuild/protobuf";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 
@@ -14,13 +8,10 @@ import {
   SettingsSchema,
 } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
 import { saveMessage, useRefresh, useSettings } from "../shared/api.ts";
-import {
-  App as AntApp,
-  Button,
-  Form,
-  Select,
-} from "../shared/design-system.tsx";
+import { App as AntApp, Button, Form } from "../shared/design-system.tsx";
 import { currencies, Field } from "../shared/forms.tsx";
+import { SettingsTabs } from "../shared/section-tabs.tsx";
+import { useThemePreview } from "../shared/theme-preview.ts";
 import {
   ErrorNotice,
   Loading,
@@ -34,6 +25,7 @@ export function SettingsPage() {
   return (
     <>
       <PageTitle title={t("settings")} subtitle={t("settingsDescription")} />
+      <SettingsTabs />
       {query.isPending ? (
         <Loading />
       ) : query.error ? (
@@ -49,21 +41,6 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const refresh = useRefresh("settings");
   const { message } = AntApp.useApp();
   const [error, setError] = useState<unknown>();
-  const [section, setSection] = useState("general");
-  const sections = [
-    { key: "general", label: t("preferences"), icon: <ControlOutlined /> },
-    {
-      key: "appearance",
-      label: t("themeSettings"),
-      icon: <BgColorsOutlined />,
-    },
-    {
-      key: "display",
-      label: t("displayPreferences"),
-      icon: <CalendarOutlined />,
-    },
-    { key: "imports", label: t("importDefaults"), icon: <ImportOutlined /> },
-  ];
   const form = useForm({
     defaultValues: {
       ...settings,
@@ -82,6 +59,45 @@ function SettingsForm({ settings }: { settings: Settings }) {
     },
   });
   const selectedTheme = useWatch({ control: form.control, name: "theme" });
+  // Preview theme choices immediately; saving makes them permanent.
+  const setPreview = useThemePreview();
+  const themeValues = useWatch({
+    control: form.control,
+    name: [
+      "theme",
+      "customMode",
+      "customBackground",
+      "customSurface",
+      "customAccent",
+      "customAccentSecondary",
+      "customSidebarAccent",
+      "customSidebarAccentSecondary",
+    ],
+  });
+  const themeKey = JSON.stringify(themeValues);
+  useEffect(() => {
+    const [
+      theme,
+      customMode,
+      customBackground,
+      customSurface,
+      customAccent,
+      customAccentSecondary,
+      customSidebarAccent,
+      customSidebarAccentSecondary,
+    ] = JSON.parse(themeKey) as string[];
+    setPreview({
+      ...(theme ? { theme } : {}),
+      ...(customMode ? { customMode } : {}),
+      ...(customBackground ? { customBackground } : {}),
+      ...(customSurface ? { customSurface } : {}),
+      ...(customAccent ? { customAccent } : {}),
+      ...(customAccentSecondary ? { customAccentSecondary } : {}),
+      ...(customSidebarAccent ? { customSidebarAccent } : {}),
+      ...(customSidebarAccentSecondary ? { customSidebarAccentSecondary } : {}),
+    });
+  }, [themeKey, setPreview]);
+  useEffect(() => () => setPreview(undefined), [setPreview]);
   const submit = form.handleSubmit(async (v) => {
     try {
       const saved = await saveMessage(
@@ -94,7 +110,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
         }),
         "PATCH",
       );
-      form.setValue("version", saved.version);
+      form.reset({ ...v, version: saved.version });
       await i18n.changeLanguage(v.language);
       refresh();
       void message.success(t("saved"));
@@ -114,41 +130,10 @@ function SettingsForm({ settings }: { settings: Settings }) {
     >
       {error ? <ErrorNotice error={error} /> : null}
       <div className="finance-settings-layout">
-        <aside className="finance-settings-nav" aria-label={t("settings")}>
-          <div id="settings-section-mobile">
-            <Select
-              className="finance-settings-mobile-select"
-              value={section}
-              onChange={setSection}
-              options={sections.map(({ key, label }) => ({
-                value: key,
-                label,
-              }))}
-              optionRender={(option) => (
-                <span id={`settings-mobile-option-${option.value}`}>
-                  {option.label}
-                </span>
-              )}
-              aria-label={t("settings")}
-            />
-          </div>
-          {sections.map(({ key, label, icon }) => (
-            <Button
-              id={`settings-section-${key}`}
-              type="text"
-              htmlType="button"
-              key={key}
-              icon={icon}
-              className={section === key ? "active" : ""}
-              onClick={() => setSection(key)}
-            >
-              {label}
-            </Button>
-          ))}
-        </aside>
         <div className="finance-settings-content">
-          {section === "general" && (
+          {
             <SettingsSection
+              id="settings-section-general"
               title={t("preferences")}
               description={t("generalSettingsHelp")}
             >
@@ -183,9 +168,10 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 />
               </Preference>
             </SettingsSection>
-          )}
-          {section === "appearance" && (
+          }
+          {
             <SettingsSection
+              id="settings-section-appearance"
               title={t("themeSettings")}
               description={t("customColorsHelp")}
             >
@@ -283,9 +269,10 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 </>
               )}
             </SettingsSection>
-          )}
-          {section === "display" && (
+          }
+          {
             <SettingsSection
+              id="settings-section-display"
               title={t("displayPreferences")}
               description={t("displaySettingsHelp")}
             >
@@ -328,9 +315,10 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 />
               </Preference>
             </SettingsSection>
-          )}
-          {section === "imports" && (
+          }
+          {
             <SettingsSection
+              id="settings-section-imports"
               title={t("importDefaults")}
               description={t("importSettingsHelp")}
             >
@@ -376,18 +364,33 @@ function SettingsForm({ settings }: { settings: Settings }) {
                 />
               </Preference>
             </SettingsSection>
-          )}
-          <div className="finance-settings-actions">
-            <Button
-              id="settings-save-button"
-              type="primary"
-              htmlType="submit"
-              loading={form.formState.isSubmitting}
-            >
-              {t("save")}
-            </Button>
-          </div>
+          }
         </div>
+      </div>
+      <div
+        className={`finance-settings-savebar ${form.formState.isDirty ? "is-dirty" : ""}`}
+      >
+        <span className="finance-settings-savebar-text" aria-live="polite">
+          {form.formState.isDirty ? t("unsavedChanges") : t("allChangesSaved")}
+        </span>
+        {form.formState.isDirty && (
+          <Button
+            id="settings-discard-button"
+            htmlType="button"
+            onClick={() => form.reset()}
+          >
+            {t("discard")}
+          </Button>
+        )}
+        <Button
+          id="settings-save-button"
+          type="primary"
+          htmlType="submit"
+          loading={form.formState.isSubmitting}
+          disabled={!form.formState.isDirty}
+        >
+          {t("saveChanges")}
+        </Button>
       </div>
     </Form>
   );

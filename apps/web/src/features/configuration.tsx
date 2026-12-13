@@ -1,4 +1,4 @@
-import { ExperimentOutlined, SearchOutlined } from "@ant-design/icons";
+import { PlusOutlined, SearchOutlined } from "@ant-design/icons";
 import { create, fromJson, toJson } from "@bufbuild/protobuf";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,27 +11,29 @@ import {
   useRefresh,
   useResources,
 } from "../shared/api.ts";
-import { CategoryIcon } from "../shared/category-icons.tsx";
+import { CategoryBadge } from "../shared/category-icons.tsx";
 import {
-  Alert,
   Button,
-  Card,
   Checkbox,
   Collapse,
   Flex,
   Input,
   Modal,
-  Space,
   Table,
   type TableProps,
   Tag,
   Typography,
 } from "../shared/design-system.tsx";
 import { FormField } from "../shared/forms.tsx";
+import { SettingsTabs } from "../shared/section-tabs.tsx";
 import { EmptyState, ErrorNotice, PageTitle } from "../shared/ui.tsx";
 import { type Entity, type Resource } from "./entity-form.tsx";
 import { EntryDrawer } from "./entry-drawer.tsx";
-export function Configuration({ resource }: { resource: Resource }) {
+export function Configuration({
+  resource,
+}: {
+  resource: Exclude<Resource, "budgets">;
+}) {
   const { t, i18n } = useTranslation();
   const data = useResources(resource);
   const categories = useResources("categories").data?.categories ?? [];
@@ -44,25 +46,29 @@ export function Configuration({ resource }: { resource: Resource }) {
   const entities: Entity[] = data.data
     ? resource === "categories"
       ? data.data.categories
-      : resource === "budgets"
-        ? data.data.budgets
-        : resource === "recurring-commitments"
-          ? data.data.commitments
-          : resource === "categorization-rules"
-            ? data.data.rules
-            : data.data.scenarios
+      : resource === "recurring-commitments"
+        ? data.data.commitments
+        : resource === "categorization-rules"
+          ? data.data.rules
+          : data.data.scenarios
     : [];
   const label = (e: Entity) =>
     e.$typeName === "finance.v1.Category"
       ? categoryName(e, t)
       : e.$typeName === "finance.v1.Budget"
-        ? `${categoryName(
+        ? categoryName(
             categories.find((c) => c.id === e.categoryId),
             t,
-          )} · ${e.startMonth} · ${e.amount?.currencyCode ?? ""}`
+          )
         : e.$typeName === "finance.v1.RecurringCommitment"
           ? e.description
           : e.name;
+  const categoryOf = (e: Entity) =>
+    e.$typeName === "finance.v1.Category"
+      ? e
+      : "categoryId" in e
+        ? categories.find((c) => c.id === e.categoryId)
+        : undefined;
   async function remove() {
     if (!deleting) return;
     setBusy(true);
@@ -84,55 +90,30 @@ export function Configuration({ resource }: { resource: Resource }) {
       : t("noBudget");
   const columns: TableProps<Entity>["columns"] = [
     {
-      title: t(resource === "budgets" ? "category" : "name"),
+      title: t("name"),
       key: "name",
       width: 280,
       render: (_, entity) => (
-        <Space>
-          {entity.$typeName === "finance.v1.Category" && (
-            <CategoryIcon name={entity.icon} />
+        <span className="finance-name-cell">
+          {resource !== "scenarios" && (
+            <CategoryBadge category={categoryOf(entity)} size={30} />
           )}
           <Typography.Text id={`${resource}-row-${entity.id}`} strong>
             {label(entity)}
           </Typography.Text>
-        </Space>
+        </span>
       ),
     },
     ...(resource === "categories"
       ? [
           {
-            title: t("type"),
-            key: "type",
-            width: 120,
-            render: (_: unknown, e: Entity) =>
-              e.$typeName === "finance.v1.Category" && (
-                <Tag bordered={false}>
-                  {t(
-                    e.type === p.TransactionType.INCOME ? "income" : "expenses",
-                  )}
-                </Tag>
-              ),
-          },
-          {
-            title: t("defaultBudget"),
-            key: "budget",
+            title: t("budgeting"),
+            key: "budgetable",
             width: 160,
             render: (_: unknown, e: Entity) =>
-              e.$typeName === "finance.v1.Category" && amount(e.defaultBudget),
-          },
-          {
-            title: t("status"),
-            key: "status",
-            width: 140,
-            render: (_: unknown, e: Entity) =>
-              e.$typeName === "finance.v1.Category" && (
-                <Tag
-                  color={e.archived ? "default" : "success"}
-                  bordered={false}
-                >
-                  {t(e.archived ? "archived" : "active")}
-                </Tag>
-              ),
+              e.$typeName === "finance.v1.Category" &&
+              e.type === p.TransactionType.EXPENSE &&
+              t(e.budgetable ? "inBudgets" : "notBudgetable"),
           },
         ]
       : resource === "categorization-rules"
@@ -185,17 +166,10 @@ export function Configuration({ resource }: { resource: Resource }) {
                 key: "currency",
                 width: 150,
                 render: (_: unknown, e: Entity) =>
-                  e.$typeName === "finance.v1.Scenario" && (
-                    <Space wrap>
-                      {[
-                        ...new Set(
-                          e.overrides.map((o) => o.amount?.currencyCode),
-                        ),
-                      ].map((currency) => (
-                        <Tag key={currency}>{currency}</Tag>
-                      ))}
-                    </Space>
-                  ),
+                  e.$typeName === "finance.v1.Scenario" &&
+                  [
+                    ...new Set(e.overrides.map((o) => o.amount?.currencyCode)),
+                  ].join(", "),
               },
               {
                 title: t("forecast"),
@@ -205,7 +179,8 @@ export function Configuration({ resource }: { resource: Resource }) {
                   <Button
                     id={`scenario-forecast-${e.id}`}
                     type="link"
-                    href={`/forecast?scenarioId=${e.id}`}
+                    href={`/reports?scenarioId=${e.id}`}
+                    onClick={(event) => event.stopPropagation()}
                   >
                     {t("viewForecast")}
                   </Button>
@@ -219,14 +194,9 @@ export function Configuration({ resource }: { resource: Resource }) {
                 width: 180,
                 render: (_: unknown, e: Entity) =>
                   "amount" in e && (
-                    <Space direction="vertical" size={0}>
-                      <Typography.Text strong>
-                        {amount(e.amount)}
-                      </Typography.Text>
-                      <Typography.Text type="secondary">
-                        {e.amount?.currencyCode}
-                      </Typography.Text>
-                    </Space>
+                    <Typography.Text strong className="finance-amount-cell">
+                      {amount(e.amount)}
+                    </Typography.Text>
                   ),
               },
               {
@@ -235,16 +205,14 @@ export function Configuration({ resource }: { resource: Resource }) {
                 width: 180,
                 render: (_: unknown, e: Entity) =>
                   "startMonth" in e && (
-                    <Space direction="vertical" size={0}>
-                      <Typography.Text>
-                        {e.startMonth} — {e.endMonth || t("ongoing")}
-                      </Typography.Text>
+                    <span className="finance-period-cell">
+                      {e.startMonth} – {e.endMonth || t("ongoing")}
                       {e.$typeName === "finance.v1.RecurringCommitment" && (
-                        <Typography.Text type="secondary">
+                        <small>
                           {t("everyMonths", { count: e.intervalMonths })}
-                        </Typography.Text>
+                        </small>
                       )}
-                    </Space>
+                    </span>
                   ),
               },
             ]),
@@ -259,35 +227,89 @@ export function Configuration({ resource }: { resource: Resource }) {
         ? a.position - b.position
         : 0,
     );
+  const createButton = (withId: boolean) => (
+    <Button
+      {...(withId ? { id: `${resource}-create-button` } : {})}
+      type="primary"
+      icon={<PlusOutlined />}
+      onClick={() => setEdit("new")}
+    >
+      {t(`newEntity.${resource}`)}
+    </Button>
+  );
+  const empty = (
+    <EmptyState
+      title={t(`emptyTitle.${resource}`)}
+      description={t(`emptyHelp.${resource}`)}
+      action={createButton(false)}
+    />
+  );
+  const table = (rows: Entity[], id: string) => (
+    <Table<Entity>
+      id={id}
+      rowKey="id"
+      loading={data.isPending}
+      dataSource={rows}
+      columns={columns}
+      scroll={{ x: 640 }}
+      pagination={
+        rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false
+      }
+      locale={{ emptyText: empty }}
+      onRow={(entity) => ({
+        onClick: () => setEdit(entity),
+        style: { cursor: "pointer" },
+      })}
+    />
+  );
+  const isCategory = (e: Entity): e is p.Category =>
+    e.$typeName === "finance.v1.Category";
+  const groups =
+    resource === "categories"
+      ? [
+          {
+            key: "expenses",
+            title: t("expenses"),
+            rows: visible.filter(
+              (e) =>
+                isCategory(e) &&
+                !e.archived &&
+                e.type === p.TransactionType.EXPENSE,
+            ),
+          },
+          {
+            key: "income",
+            title: t("income"),
+            rows: visible.filter(
+              (e) =>
+                isCategory(e) &&
+                !e.archived &&
+                e.type === p.TransactionType.INCOME,
+            ),
+          },
+          {
+            key: "archived",
+            title: t("archived"),
+            rows: visible.filter((e) => isCategory(e) && e.archived),
+          },
+        ].filter((group) => group.key !== "archived" || group.rows.length)
+      : [{ key: "all", title: "", rows: visible }];
   return (
     <>
       <PageTitle
-        title={t(resource === "categories" ? "categoriesTitle" : resource)}
+        title={t("settings")}
         subtitle={t(`${resource}Description`)}
-        actions={
-          <Button
-            id={`${resource}-create-button`}
-            type="primary"
-            onClick={() => setEdit("new")}
-          >
-            + {t("create")}
-          </Button>
-        }
+        actions={createButton(true)}
       />
-      <Space direction="vertical" size="large" style={{ width: "100%" }}>
+      <SettingsTabs />
+      <div className="finance-report-stack">
         {resource === "scenarios" && (
-          <Alert
-            showIcon
-            icon={<ExperimentOutlined />}
-            type="info"
-            message={t("whatIfExplanation")}
-            description={t("whatIfExample")}
-          />
+          <p className="finance-report-note">{t("whatIfExample")}</p>
         )}
         {error || data.error ? (
           <ErrorNotice error={error ?? data.error} />
         ) : null}
-        <Card className="finance-list-panel" styles={{ body: { padding: 0 } }}>
+        <section className="finance-surface finance-list-panel">
           <Flex
             className="finance-table-toolbar"
             justify="space-between"
@@ -308,24 +330,15 @@ export function Configuration({ resource }: { resource: Resource }) {
               {t("entryCount", { count: visible.length })}
             </Typography.Text>
           </Flex>
-          <Table<Entity>
-            rowKey="id"
-            loading={data.isPending}
-            dataSource={visible}
-            columns={columns}
-            scroll={{ x: 820 }}
-            pagination={{
-              pageSize: 12,
-              showSizeChanger: false,
-              responsive: true,
-            }}
-            locale={{ emptyText: <EmptyState /> }}
-            onRow={(entity) => ({
-              onClick: () => setEdit(entity),
-              style: { cursor: "pointer" },
-            })}
-          />
-        </Card>
+          {groups.map((group) => (
+            <div key={group.key} className="finance-table-group">
+              {group.title && (
+                <h3 className="finance-feed-day-heading">{group.title}</h3>
+              )}
+              {table(group.rows, `${resource}-table-${group.key}`)}
+            </div>
+          ))}
+        </section>
         {resource === "categorization-rules" && (
           <Collapse
             items={[
@@ -339,7 +352,7 @@ export function Configuration({ resource }: { resource: Resource }) {
             ]}
           />
         )}
-      </Space>
+      </div>
       <EntryDrawer
         draft={
           edit
@@ -355,7 +368,9 @@ export function Configuration({ resource }: { resource: Resource }) {
         }}
       />
       <Modal
-        title={t(resource === "categories" ? "archive" : "delete")}
+        title={t(
+          resource === "categories" ? "archive" : `deleteEntity.${resource}`,
+        )}
         open={Boolean(deleting)}
         onCancel={() => setDeleting(undefined)}
         onOk={() => {
@@ -405,7 +420,8 @@ function RulePreview() {
     }
   }
   return (
-    <Card className="finance-form-surface" title={t("previewRules")}>
+    <div className="finance-rule-preview">
+      <p className="finance-report-note">{t("previewRulesHelp")}</p>
       <FormField>
         <Checkbox
           id="rules-overwrite-manual"
@@ -448,6 +464,6 @@ function RulePreview() {
           ))}
         </>
       )}
-    </Card>
+    </div>
   );
 }

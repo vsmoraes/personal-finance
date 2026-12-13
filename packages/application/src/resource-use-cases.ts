@@ -44,9 +44,21 @@ export class ResourceUseCases {
               : undefined,
           );
           break;
-        case "finance.v1.Budget":
+        case "finance.v1.Budget": {
           await this.service.validateBudget(input);
+          // Two budgets starting in the same month would make the effective one ambiguous.
+          const { id, categoryId, startMonth } = input;
+          const currency = input.amount?.currencyCode;
+          const duplicate = (await this.store.repositories.budgets.list()).some(
+            (other) =>
+              other.id !== id &&
+              other.categoryId === categoryId &&
+              other.startMonth === startMonth &&
+              other.amount?.currencyCode === currency,
+          );
+          assert(!duplicate, "BUDGET_EXISTS", 409);
           break;
+        }
         case "finance.v1.RecurringCommitment":
           await this.service.validateCommitment(input);
           break;

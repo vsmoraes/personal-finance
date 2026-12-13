@@ -339,6 +339,67 @@ describe("HTTP contracts and SQLite persistence", () => {
     expect((await get("transactions?sort=invalid")).statusCode).toBe(400);
     expect((await get("transactions?pageSize=101")).statusCode).toBe(400);
   });
+  it("totals every matching transaction per currency, not only the page", async () => {
+    await makeTransaction({
+      amount: { minorUnits: "1000", currencyCode: "EUR" },
+    });
+    await makeTransaction({
+      amount: { minorUnits: "2500", currencyCode: "EUR" },
+    });
+    await makeTransaction({
+      type: "TRANSACTION_TYPE_INCOME",
+      categoryId: builtin("salary"),
+      amount: { minorUnits: "10000", currencyCode: "EUR" },
+    });
+    await makeTransaction({
+      amount: { minorUnits: "700", currencyCode: "USD" },
+    });
+    const page = fromJson(
+      p.FinanceResponseSchema,
+      (await get("transactions?pageSize=1&page=1")).json(),
+    );
+    expect(page.transactions).toHaveLength(1);
+    expect(
+      page.totals.map((total) => [
+        total.currencyCode,
+        total.income,
+        total.expenses,
+        total.netSavings,
+        total.count,
+      ]),
+    ).toEqual([
+      ["EUR", 10000n, 3500n, 6500n, 3],
+      ["USD", 0n, 700n, -700n, 1],
+    ]);
+    const filtered = fromJson(
+      p.FinanceResponseSchema,
+      (await get("transactions?type=TRANSACTION_TYPE_INCOME")).json(),
+    );
+    expect(filtered.totals).toHaveLength(1);
+    expect(filtered.totals[0]?.expenses).toBe(0n);
+  });
+  it("rejects a second budget for the same category, currency and start month", async () => {
+    const budget = {
+      categoryId: builtin("groceries"),
+      startMonth: "2026-01",
+      amount: { minorUnits: "1000", currencyCode: "EUR" },
+    };
+    expect((await post("budgets", budget)).statusCode).toBe(201);
+    const duplicate = await post("budgets", budget);
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json()).toMatchObject({ code: "BUDGET_EXISTS" });
+    expect(
+      (await post("budgets", { ...budget, startMonth: "2026-02" })).statusCode,
+    ).toBe(201);
+    expect(
+      (
+        await post("budgets", {
+          ...budget,
+          amount: { minorUnits: "1000", currencyCode: "USD" },
+        })
+      ).statusCode,
+    ).toBe(201);
+  });
   it("exposes monthly detail separately and includes exactly twelve rows", async () => {
     await updateCategory(builtin("groceries"), {
       defaultBudget: { minorUnits: "0", currencyCode: "EUR" },

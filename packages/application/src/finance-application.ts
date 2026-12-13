@@ -102,9 +102,25 @@ export class FinanceApplication implements FinanceUseCases {
     const rows = await this.service.filterTransactions(filter);
     const page = filter.page || 1;
     const pageSize = filter.pageSize || 25;
+    const totals = new Map<string, p.CurrencyTotals>();
+    for (const row of rows) {
+      const currencyCode = row.amount?.currencyCode ?? "";
+      const total =
+        totals.get(currencyCode) ??
+        create(p.CurrencyTotalsSchema, { currencyCode });
+      const amount = row.amount?.minorUnits ?? 0n;
+      if (row.type === p.TransactionType.INCOME) total.income += amount;
+      else total.expenses += amount;
+      total.netSavings = total.income - total.expenses;
+      total.count++;
+      totals.set(currencyCode, total);
+    }
     return create(p.FinanceResponseSchema, {
       transactions: rows.slice((page - 1) * pageSize, page * pageSize),
       pagination: { page, pageSize, total: rows.length },
+      totals: [...totals.values()].sort((a, b) =>
+        a.currencyCode.localeCompare(b.currencyCode),
+      ),
     });
   }
   createTransaction(input: p.Transaction, key: string): Promise<p.Transaction> {
@@ -336,7 +352,7 @@ export class FinanceApplication implements FinanceUseCases {
               .sort((a, b) =>
                 dateString(b.date).localeCompare(dateString(a.date)),
               )
-              .slice(0, 5)
+              .slice(0, 8)
           : [],
     });
   }

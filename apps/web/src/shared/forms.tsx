@@ -21,24 +21,58 @@ import {
   Switch,
 } from "./design-system.tsx";
 
-export type Option = { value: string; label: string };
+/** Date picker display pattern for the "Date format" setting; stored values stay ISO. */
+export function pickerFormat(dateFormat: string | undefined) {
+  return dateFormat === "dd/MM/yyyy"
+    ? "DD/MM/YYYY"
+    : dateFormat === "MM/dd/yyyy"
+      ? "MM/DD/YYYY"
+      : "YYYY-MM-DD";
+}
 
+export type Option = { value: string; label: string; icon?: ReactNode };
+export type OptionGroup = { label: string; options: Option[] };
+
+/** Sticky sheet footer: an optional destructive action on the left, Cancel and the primary action on the right. */
 export function FormActions({
   submitLabel,
   submitId,
   submitting = false,
   submitDisabled = false,
   onCancel,
+  onDelete,
+  deleteId = "entry-delete-button",
+  deleteLabel,
 }: {
   submitLabel: string;
   submitId?: string;
   submitting?: boolean;
   submitDisabled?: boolean;
   onCancel?: (() => void) | undefined;
+  onDelete?: (() => void) | undefined;
+  deleteId?: string;
+  deleteLabel?: string;
 }) {
   const { t } = useTranslation();
   return (
     <div className="finance-form-actions">
+      {onDelete && (
+        <Button
+          id={deleteId}
+          htmlType="button"
+          danger
+          className="finance-danger-button"
+          onClick={onDelete}
+        >
+          {deleteLabel ?? t("delete")}
+        </Button>
+      )}
+      <span className="finance-form-actions-spacer" />
+      {onCancel && (
+        <Button htmlType="button" onClick={onCancel}>
+          {t("cancel")}
+        </Button>
+      )}
       <Button
         id={submitId}
         type="primary"
@@ -48,11 +82,6 @@ export function FormActions({
       >
         {submitLabel}
       </Button>
-      {onCancel && (
-        <Button htmlType="button" onClick={onCancel}>
-          {t("cancel")}
-        </Button>
-      )}
     </div>
   );
 }
@@ -95,13 +124,20 @@ export function Field<T extends FieldValues>({
   options,
   required = false,
   presentation = "field",
+  help,
+  className = "",
+  dateFormat,
 }: {
   name: Path<T>;
   label: string;
   control: Control<T>;
   type?: string;
-  options?: Option[];
+  options?: (Option | OptionGroup)[];
   required?: boolean;
+  help?: string;
+  className?: string;
+  /** The "Date format" setting, used to display date fields. */
+  dateFormat?: string | undefined;
   /** Use when an enclosing preference row already owns the label and help text. */
   presentation?: "field" | "control";
 }) {
@@ -116,12 +152,13 @@ export function Field<T extends FieldValues>({
       rules={rules}
       render={({ field, fieldState }) => (
         <Form.Item
-          className={`finance-form-field ${type === "checkbox" ? "finance-toggle-field" : ""} ${presentation === "control" ? "finance-form-control" : ""}`}
+          className={`finance-form-field ${type === "checkbox" ? "finance-toggle-field" : ""} ${presentation === "control" ? "finance-form-control" : ""} ${className}`}
           {...(presentation === "control"
             ? {}
             : { label: t(label), htmlFor: name, required })}
           validateStatus={fieldState.error ? "error" : ""}
           help={fieldState.error?.message}
+          {...(help ? { extra: help } : {})}
         >
           {type === "checkbox" ? (
             <Switch
@@ -153,13 +190,36 @@ export function Field<T extends FieldValues>({
               options={options}
               showSearch
               optionFilterProp="label"
+              optionRender={(option) =>
+                "icon" in option.data && option.data.icon ? (
+                  <span className="finance-option-with-icon">
+                    {option.data.icon} {option.label}
+                  </span>
+                ) : (
+                  option.label
+                )
+              }
+              labelRender={(selected) => {
+                const match = options
+                  .flatMap((item) =>
+                    "options" in item ? item.options : [item],
+                  )
+                  .find((item) => item.value === selected.value);
+                return match?.icon ? (
+                  <span className="finance-option-with-icon">
+                    {match.icon} {match.label}
+                  </span>
+                ) : (
+                  selected.label
+                );
+              }}
             />
           ) : type === "date" || type === "month" ? (
             <DatePicker
               id={name}
               aria-label={t(label)}
               picker={type === "month" ? "month" : "date"}
-              format={type === "month" ? "YYYY-MM" : "YYYY-MM-DD"}
+              format={type === "month" ? "YYYY-MM" : pickerFormat(dateFormat)}
               style={{ width: "100%" }}
               value={field.value ? dayjs(String(field.value)) : null}
               onChange={(value) =>

@@ -166,6 +166,15 @@ message FinanceResponse {
   Settings settings = 7;
   Pagination pagination = 8;
   repeated Scenario scenarios = 9;
+  // Totals across every row matching the filter, one entry per currency.
+  repeated CurrencyTotals totals = 10;
+}
+message CurrencyTotals {
+  string currency_code = 1;
+  int64 income = 2;
+  int64 expenses = 3;
+  int64 net_savings = 4;
+  int32 count = 5;
 }
 message ReportRequest {
   int32 year = 1;
