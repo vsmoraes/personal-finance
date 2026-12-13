@@ -1743,7 +1743,34 @@
           "scenarios": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/Scenario" }
+          },
+          "totals": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/CurrencyTotals" }
           }
+        }
+      },
+      "CurrencyTotals": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "currencyCode": { "type": "string" },
+          "income": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "Exact integer, serialized as a decimal string."
+          },
+          "expenses": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "Exact integer, serialized as a decimal string."
+          },
+          "netSavings": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "Exact integer, serialized as a decimal string."
+          },
+          "count": { "type": "integer" }
         }
       },
       "ReportRequest": {

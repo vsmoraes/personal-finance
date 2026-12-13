@@ -48,26 +48,33 @@ try {
     },
     csvAdapter,
   );
-  const result = seedDemo(finance, store);
+  const result = await seedDemo(finance, store);
   const counts = Object.fromEntries(
-    (
-      [
-        "transactions",
-        "categories",
-        "budgets",
-        "commitments",
-        "rules",
-        "scenarios",
-      ] as const
-    ).map((resource) => [resource, finance.list(resource).length]),
-  );
-  const reports = [2025, 2026].map((year) => ({
-    year,
-    report: toJson(
-      ReportResponseSchema,
-      finance.report("monthly", create(ReportRequestSchema, { year })),
+    await Promise.all(
+      (
+        [
+          "transactions",
+          "categories",
+          "budgets",
+          "commitments",
+          "rules",
+          "scenarios",
+        ] as const
+      ).map(async (resource) => [
+        resource,
+        (await finance.list(resource)).length,
+      ]),
     ),
-  }));
+  );
+  const reports = await Promise.all(
+    [2025, 2026].map(async (year) => ({
+      year,
+      report: toJson(
+        ReportResponseSchema,
+        await finance.report("monthly", create(ReportRequestSchema, { year })),
+      ),
+    })),
+  );
   process.stdout.write(
     JSON.stringify(
       {
