@@ -100,7 +100,8 @@ jobs:
   e2e-complete:
     name: Complete E2E matrix
     needs: [lint, audit]
-    runs-on: ubuntu-latest
+    # Playwright cannot install its browsers on ubuntu-latest (26.04) yet.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
