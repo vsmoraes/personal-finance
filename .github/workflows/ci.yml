@@ -189,3 +189,6 @@ jobs:
       - run: corepack pnpm install --frozen-lockfile
       - run: mkdir -p data && sudo chown -R 1000:1000 data
       - run: corepack pnpm test:docker
+        env:
+          # Compose requires a client ID; the smoke test never signs in.
+          GOOGLE_CLIENT_ID: ci-placeholder.apps.googleusercontent.com
