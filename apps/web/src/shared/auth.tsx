@@ -238,6 +238,21 @@ export function SignOutButton({ id = "sign-out-button" }: { id?: string }) {
   );
 }
 
+/** The signed-in person's photo, or their initial. */
+export function UserAvatar({
+  user,
+  size = 36,
+}: {
+  user: AuthUser;
+  size?: number;
+}) {
+  return (
+    <Avatar src={user.pictureUrl || undefined} size={size}>
+      {user.displayName.charAt(0).toUpperCase()}
+    </Avatar>
+  );
+}
+
 export function UserPhoto({
   user,
   compact = false,

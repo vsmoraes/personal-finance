@@ -1,9 +1,11 @@
 import { create } from "@bufbuild/protobuf";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 
 import {
+  ReportResponseSchema,
   type Transaction,
   TransactionSchema,
   TransactionType,
@@ -19,14 +21,16 @@ import {
 } from "../../../../packages/domain/src/money.ts";
 import {
   categoryName,
+  getMessage,
   saveMessage,
   useRefresh,
   useResources,
   useSettings,
 } from "../shared/api.ts";
 import { CategoryBadge } from "../shared/category-icons.tsx";
-import { App as AntApp, Form } from "../shared/design-system.tsx";
+import { App as AntApp, Form, Segmented } from "../shared/design-system.tsx";
 import { Field, FormActions, FormFields } from "../shared/forms.tsx";
+import { useMoney } from "../shared/money.tsx";
 import { ErrorNotice } from "../shared/ui.tsx";
 type Values = {
   date: string;
@@ -76,6 +80,67 @@ export function TransactionForm({
       includeInBudget: transaction?.includeInBudget ?? true,
     },
   });
+  const currency = settings?.defaultCurrency ?? "EUR";
+  const show = useMoney(currency);
+  const [categoryId, amountText, date] = useWatch({
+    control: form.control,
+    name: ["categoryId", "amount", "date"],
+  });
+  const selected = categories.find(
+    (c) => c.id === categoryId || c.slug === categoryId,
+  );
+  // The category decides the kind; the switch only matters before one is set.
+  const [kindChoice, setKindChoice] = useState(TransactionType.EXPENSE);
+  const kind = selected?.type ?? kindChoice;
+  const ofKind = categories
+    .filter(
+      (c) =>
+        c.type === kind && (!c.archived || c.id === transaction?.categoryId),
+    )
+    .sort((a, b) => a.position - b.position);
+  // Quick picks: the chosen category first, then the first few of this kind.
+  const chips = [
+    ...(selected && selected.type === kind ? [selected] : []),
+    ...ofKind.filter((c) => c.id !== selected?.id),
+  ].slice(0, 6);
+  const switchKind = (next: TransactionType) => {
+    setKindChoice(next);
+    if (selected?.type !== next) {
+      const first = categories
+        .filter((c) => c.type === next && !c.archived)
+        .sort((a, b) => a.position - b.position)[0];
+      if (first) form.setValue("categoryId", first.id, { shouldDirty: true });
+    }
+  };
+  // What this entry leaves in its category's budget for that month.
+  const [year, month] = (date || today).split("-").map(Number);
+  const report = useQuery({
+    queryKey: ["report", "categories", year, month, "", currency],
+    queryFn: () =>
+      getMessage(
+        `reports/categories?year=${year}&month=${month}&currencyCode=${currency}`,
+        ReportResponseSchema,
+      ),
+    enabled: Boolean(selected?.budgetable && year && month),
+  });
+  const amountMinor = (() => {
+    try {
+      return amountText ? parseAmount(amountText, currency) : 0n;
+    } catch {
+      return 0n;
+    }
+  })();
+  const row = report.data?.rows.find((r) => r.key === selected?.id);
+  const counted =
+    transaction &&
+    transaction.categoryId === selected?.id &&
+    dateString(transaction.date).slice(0, 7) === (date || today).slice(0, 7)
+      ? (transaction.amount?.minorUnits ?? 0n)
+      : 0n;
+  const remaining =
+    row?.budget && kind === TransactionType.EXPENSE
+      ? row.budget - row.expenses - (amountMinor - counted)
+      : undefined;
   const submit = form.handleSubmit(async (values) => {
     setError(undefined);
     try {
@@ -125,15 +190,73 @@ export function TransactionForm({
       aria-label={t(transaction ? "editTransaction" : "quickAdd")}
     >
       {error ? <ErrorNotice error={error} /> : null}
-      <FormFields>
-        <Field
-          control={form.control}
-          name="amount"
-          label="amount"
-          type="decimal"
-          className="finance-amount-field"
-          required
+      <div className="finance-entry-hero">
+        <Segmented
+          id="transaction-kind"
+          className="finance-kind-switch"
+          value={kind}
+          onChange={(value) => switchKind(value)}
+          options={[
+            { value: TransactionType.EXPENSE, label: t("expense") },
+            { value: TransactionType.INCOME, label: t("income") },
+          ]}
         />
+        <Controller
+          name="amount"
+          control={form.control}
+          rules={{ required: t("required") }}
+          render={({ field, fieldState }) => (
+            <div
+              className={`finance-amount-hero ${fieldState.error ? "has-error" : ""}`}
+            >
+              <label htmlFor="amount">{t("amount")}</label>
+              <div className="finance-amount-hero-input">
+                <span aria-hidden>{currencySymbol(currency)}</span>
+                <input
+                  {...field}
+                  id="amount"
+                  className="finance-amount-input"
+                  inputMode="decimal"
+                  enterKeyHint="done"
+                  autoComplete="off"
+                  placeholder="0"
+                  aria-invalid={Boolean(fieldState.error)}
+                  style={{
+                    width: `${Math.max(1, (field.value || "0").length) * 0.62 + 0.2}em`,
+                  }}
+                />
+              </div>
+              {fieldState.error ? (
+                <span className="finance-amount-hero-error" role="alert">
+                  {fieldState.error.message}
+                </span>
+              ) : null}
+            </div>
+          )}
+        />
+      </div>
+      <div
+        className="finance-chip-picker"
+        role="group"
+        aria-label={t("category")}
+      >
+        {chips.map((c) => (
+          <button
+            type="button"
+            key={c.id}
+            id={`transaction-category-chip-${c.slug || c.id}`}
+            className={`finance-chip ${c.id === selected?.id ? "is-selected" : ""}`}
+            aria-pressed={c.id === selected?.id}
+            onClick={() =>
+              form.setValue("categoryId", c.id, { shouldDirty: true })
+            }
+          >
+            <CategoryBadge category={c} size={26} />
+            {categoryName(c, t)}
+          </button>
+        ))}
+      </div>
+      <FormFields>
         <Field
           control={form.control}
           name="categoryId"
@@ -174,10 +297,26 @@ export function TransactionForm({
         <Field
           control={form.control}
           name="includeInBudget"
-          label="includeInBudget"
+          label="countInBudget"
           type="checkbox"
         />
       </FormFields>
+      {remaining !== undefined && selected ? (
+        <p
+          id="transaction-budget-hint"
+          className={`finance-entry-hint ${remaining < 0n ? "is-over" : ""}`}
+        >
+          {remaining < 0n
+            ? t("budgetOverAfter", {
+                category: categoryName(selected, t),
+                amount: show(-remaining),
+              })
+            : t("budgetLeftAfter", {
+                category: categoryName(selected, t),
+                amount: show(remaining),
+              })}
+        </p>
+      ) : null}
       <FormActions
         submitId={
           transaction ? "transaction-form-save" : "transaction-form-create"
@@ -189,5 +328,17 @@ export function TransactionForm({
         deleteId="transaction-delete-button"
       />
     </Form>
+  );
+}
+
+function currencySymbol(currency: string) {
+  return (
+    new Intl.NumberFormat("en", {
+      style: "currency",
+      currency,
+      currencyDisplay: "narrowSymbol",
+    })
+      .formatToParts(0)
+      .find((part) => part.type === "currency")?.value ?? currency
   );
 }

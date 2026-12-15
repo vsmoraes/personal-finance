@@ -66,22 +66,42 @@ async function openNewTransaction(page: Page) {
     .click();
 }
 
-/** Create and edit forms open in one sheet with an opaque surface and visible actions. */
+/**
+ * Create and edit forms open in one sheet with visible actions. The sheet is
+ * either opaque or frosted glass: translucent only with a real blur behind it.
+ */
 async function expectSheet(page: Page) {
   // Only the open sheet: a previous one may still be animating closed.
   const surface = page.locator(".ant-drawer-open .finance-entry-sheet");
   await expect(surface).toBeVisible();
-  const background = await surface.evaluate(
-    (element) => getComputedStyle(element).backgroundColor,
-  );
-  expect(background).not.toMatch(/(?:\/|,)\s*0\.\d+\)/);
-  await expect(page.locator(".finance-form-actions")).toBeInViewport();
+  const { background, blur } = await surface.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      background: style.backgroundColor,
+      blur: style.backdropFilter,
+    };
+  });
+  if (/(?:\/|,)\s*0\.\d+\)/.test(background))
+    expect(blur).toMatch(/blur\((?:[2-9]\d|\d{3})px\)/);
+  await expect(
+    page.locator(".ant-drawer-open .finance-form-actions"),
+  ).toBeInViewport();
 }
 
 test("the account control opens a menu with the user's name and sign out", async ({
   page,
 }) => {
   await page.goto("/");
+  if (isMobile()) {
+    // Phones: the avatar opens the More sheet, which holds the account.
+    await page.locator("#mobile-more-button").click();
+    await expect(page.locator(".finance-more-sheet")).toBeVisible();
+    await expect(page.locator("#mobile-sign-out-button")).toBeVisible();
+    await expect(page.locator(".finance-more-account")).toContainText(
+      "E2E Tester",
+    );
+    return;
+  }
   const profile = page.locator("#user-profile-button");
   const signOut = page.locator("#sign-out-button");
   await expect(profile).toBeVisible();

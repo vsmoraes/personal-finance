@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Redesign in the style of Apple's apps: a glass sidebar on wide screens and a floating capsule tab bar on phones (with Budgets as a tab); frosted-glass cards and sheets over a wash of the theme's colours in light, dark and custom themes; system font, larger bold titles and figures; filled category icons; spring motion. The Overview shows what you saved with month bars, income and spending tiles, a budget ring, and where the money went. Budgets show what's left with a stacked bar by category and a ring per budget. The new-transaction sheet has an Expense/Income switch, a large amount field, category chips and a live budget hint. Phone forms are iOS-style grouped lists. Dialogs and sheet button bars stay opaque for legibility, and reduced-transparency settings make everything solid. See `docs/design-system.md`.
+
 ### Added
 
 - Assistant connectors: an MCP server at `/mcp` lets Claude, ChatGPT and other MCP clients list categories, search transactions, summarise a month or year, check budgets, and add or delete transactions, including by voice. Sign-in uses OAuth 2.1 with PKCE and dynamic client registration on top of Google sign-in, with read-only or read-and-write approval. Settings › Connected apps shows the connector address and lets you disconnect assistants. See `docs/assistants.md`.

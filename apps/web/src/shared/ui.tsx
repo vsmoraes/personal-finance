@@ -6,3 +6,4 @@ export { PageTitle, type PageTitleProps } from "./ui/page-title.tsx";
 export { Preference, SettingsSection } from "./ui/preference.tsx";
 export { Retry } from "./ui/retry.tsx";
 export { StatCard } from "./ui/stat-card.tsx";
+export { Amount, MonthBars, Ring } from "./ui/visuals.tsx";
