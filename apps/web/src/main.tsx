@@ -9,6 +9,9 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 
 import { App } from "./app.tsx";
+import { containPopupScroll } from "./shared/contain-popup-scroll.ts";
+
+containPopupScroll();
 const element = document.getElementById("root");
 if (!element) throw new Error("ROOT_MISSING");
 const client = new QueryClient({

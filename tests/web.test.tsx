@@ -24,6 +24,7 @@ import {
   getMessage,
   request,
 } from "../apps/web/src/shared/api.js";
+import { containPopupScroll } from "../apps/web/src/shared/contain-popup-scroll.js";
 import { chartAccentColors } from "../apps/web/src/shared/design-system.js";
 import * as p from "../packages/contracts/src/finance/v1/finance_pb.js";
 const server = setupServer(
@@ -252,4 +253,24 @@ it("describes budget status in words", async () => {
   expect(screen.getByText("On budget")).toBeVisible();
   rerender(<BudgetStatus variance={undefined} currency="EUR" />);
   expect(screen.getByText("No budget")).toBeVisible();
+});
+
+it("keeps wheel scrolling inside an open dropdown that cannot scroll", () => {
+  const stop = containPopupScroll();
+  document.body.innerHTML =
+    '<div class="ant-select-dropdown"><div class="option">A</div></div><p class="page">Page</p>';
+  const wheel = (selector: string) => {
+    const event = new WheelEvent("wheel", {
+      deltaY: 120,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.querySelector(selector)?.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(wheel(".option")).toBe(true);
+  expect(wheel(".page")).toBe(false);
+  stop();
+  expect(wheel(".option")).toBe(false);
+  document.body.innerHTML = "";
 });
