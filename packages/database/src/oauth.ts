@@ -228,7 +228,6 @@ export function tursoOAuth(client: Client): OAuthDatabase {
   return oauthDatabase({
     run: async (sql, args) =>
       (await client.execute({ sql, args })).rowsAffected,
-    all: async (sql, args) =>
-      (await client.execute({ sql, args })).rows as unknown as Row[],
+    all: async (sql, args) => (await client.execute({ sql, args })).rows,
   });
 }
