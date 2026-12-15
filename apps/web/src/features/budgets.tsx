@@ -17,12 +17,14 @@ import {
   useResources,
   useSettings,
 } from "../shared/api.ts";
-import { CategoryBadge } from "../shared/category-icons.tsx";
+import {
+  categoryAppearance,
+  CategoryBadge,
+} from "../shared/category-icons.tsx";
 import {
   App as AntApp,
   Button,
   Modal,
-  Progress,
   Typography,
 } from "../shared/design-system.tsx";
 import { budgetShare, BudgetStatus, useMoney } from "../shared/money.tsx";
@@ -36,11 +38,12 @@ import {
   usePeriod,
 } from "../shared/period.tsx";
 import {
+  Amount,
   EmptyState,
   ErrorNotice,
   Loading,
   PageTitle,
-  StatCard,
+  Ring,
 } from "../shared/ui.tsx";
 import type { EntryDraft } from "./entry-drawer.tsx";
 import { EntryDrawer } from "./entry-drawer.tsx";
@@ -223,50 +226,95 @@ export function Budgets() {
         <Loading />
       ) : (
         <div className="finance-report-stack">
-          <section className="finance-stat-grid">
-            <StatCard
-              id="budgets-total"
-              label={t("budgeted")}
-              value={money(totalBudget)}
-              caption={periodLabel(period, i18n.language)}
-            />
-            <StatCard
-              id="budgets-spent"
-              label={t("spent")}
-              value={money(totalSpent)}
-              caption={t("percentOfBudget", {
-                percent: Math.round(budgetShare(totalSpent, totalBudget)),
-              })}
-              tone="expense"
-            >
-              {totalBudget > 0n && (
-                <Progress
-                  percent={Math.min(100, budgetShare(totalSpent, totalBudget))}
-                  showInfo={false}
-                  size="small"
-                  status={totalSpent > totalBudget ? "exception" : "normal"}
-                />
-              )}
-            </StatCard>
-            <StatCard
-              id="budgets-remaining"
-              label={t("budgetStatus")}
+          <section
+            className="finance-surface finance-hero finance-budget-hero"
+            id="budgets-remaining"
+          >
+            <span className="finance-hero-label">
+              {totalSpent > totalBudget ? t("overBudget") : t("leftToSpend")}
+            </span>
+            <Amount
+              className={`finance-hero-value ${totalSpent > totalBudget ? "is-negative" : ""}`}
               value={
-                <BudgetStatus
-                  variance={
-                    totalBudget > 0n ? totalBudget - totalSpent : undefined
-                  }
-                  currency={currency}
-                />
+                totalSpent > totalBudget
+                  ? totalSpent - totalBudget
+                  : totalBudget - totalSpent
               }
-              caption={t("budgetedCategories", { count: budgeted.length })}
+              currency={currency}
             />
+            {totalBudget > 0n && (
+              <div
+                className="finance-budget-stack"
+                role="img"
+                aria-label={t("budgetUsed", {
+                  percent: Math.round(budgetShare(totalSpent, totalBudget)),
+                })}
+              >
+                {budgeted.map(({ row, category }) => {
+                  const used =
+                    row.expenses < (row.budget ?? 0n)
+                      ? row.expenses
+                      : (row.budget ?? 0n);
+                  const width =
+                    Number(
+                      (used * 10000n) /
+                        (totalSpent > totalBudget ? totalSpent : totalBudget),
+                    ) / 100;
+                  return width > 0 ? (
+                    <span
+                      key={row.key}
+                      style={{
+                        width: `${width}%`,
+                        background: categoryAppearance(category).color,
+                      }}
+                    />
+                  ) : null;
+                })}
+              </div>
+            )}
+            <div className="finance-budget-legend">
+              <span id="budgets-spent">
+                {t("spentOfBudgeted", { spent: money(totalSpent) })}
+              </span>
+              <span id="budgets-total">
+                {t("budgetedTotal", { amount: money(totalBudget) })}
+              </span>
+            </div>
           </section>
+          {(() => {
+            const worst = budgeted
+              .filter(({ row }) => (row.variance ?? 0n) < 0n)
+              .sort((a, b) =>
+                (a.row.variance ?? 0n) < (b.row.variance ?? 0n) ? -1 : 1,
+              )[0];
+            if (!worst) return null;
+            const over = -(worst.row.variance ?? 0n);
+            const room = budgeted
+              .filter(({ row }) => (row.variance ?? 0n) >= over)
+              .sort((a, b) =>
+                (a.row.variance ?? 0n) > (b.row.variance ?? 0n) ? -1 : 1,
+              )[0];
+            return (
+              <p className="finance-callout is-warning" id="budgets-over-note">
+                <strong>
+                  {t("overBudgetNote", {
+                    category: categoryName(worst.category, t),
+                    amount: money(over),
+                  })}
+                </strong>{" "}
+                {room
+                  ? t("overBudgetCover", {
+                      category: categoryName(room.category, t),
+                    })
+                  : null}
+              </p>
+            );
+          })()}
           <section className="finance-surface" id="budgets-list">
             <div className="finance-surface-head">
-              <span className="finance-surface-title">
+              <h2 className="finance-surface-title">
                 {t("budgetedCategoriesTitle")}
-              </span>
+              </h2>
             </div>
             {budgeted.length === 0 ? (
               <EmptyState
@@ -299,15 +347,15 @@ export function Budgets() {
                       key={row.key}
                       onClick={() => open(row.key)}
                     >
-                      <CategoryBadge category={category} />
+                      <Ring
+                        percent={share}
+                        size={60}
+                        stroke={8}
+                        color={categoryAppearance(category).color}
+                        label={t("budgetUsed", { percent: Math.round(share) })}
+                      />
                       <div className="finance-category-list-main">
                         <strong>{categoryName(category, t)}</strong>
-                        <Progress
-                          percent={Math.min(100, share)}
-                          showInfo={false}
-                          size="small"
-                          status={share > 100 ? "exception" : "normal"}
-                        />
                         <small>
                           {t("spentOfBudget", {
                             spent: money(row.expenses),

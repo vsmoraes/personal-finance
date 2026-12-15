@@ -253,6 +253,13 @@ export function Field<T extends FieldValues>({
               id={name}
               type="text"
               inputMode={type === "decimal" ? "decimal" : undefined}
+              placeholder={
+                type === "decimal"
+                  ? "0.00"
+                  : required
+                    ? undefined
+                    : t("optional")
+              }
               aria-invalid={Boolean(fieldState.error)}
               autoComplete="off"
             />

@@ -156,7 +156,7 @@ export function CategoryIcon({ name }: { name: string }) {
   );
 }
 
-/** Category icon on a circle tinted with the category colour. */
+/** Category icon in white on a rounded square of the category colour. */
 export function CategoryBadge({
   category,
   size = 36,
@@ -172,9 +172,10 @@ export function CategoryBadge({
       style={{
         width: size,
         height: size,
-        fontSize: Math.round(size * 0.45),
-        color,
-        background: `color-mix(in srgb, ${color} 16%, transparent)`,
+        borderRadius: Math.round(size * 0.3),
+        fontSize: Math.round(size * 0.47),
+        color: "#ffffff",
+        background: `linear-gradient(160deg, color-mix(in srgb, ${color} 82%, white), ${color})`,
       }}
     >
       <CategoryIcon name={icon} />

@@ -1,11 +1,15 @@
 import {
+  ApiOutlined,
   BarChartOutlined,
   DashboardOutlined,
+  ExperimentOutlined,
+  FilterOutlined,
   ImportOutlined,
-  MenuOutlined,
   PlusOutlined,
+  RetweetOutlined,
   SettingOutlined,
   SwapOutlined,
+  TagsOutlined,
   WalletOutlined,
 } from "@ant-design/icons";
 import { create } from "@bufbuild/protobuf";
@@ -37,6 +41,7 @@ import {
   LoginPage,
   safeNext,
   SignOutButton,
+  UserAvatar,
   UserPhoto,
 } from "./shared/auth.tsx";
 import {
@@ -228,54 +233,117 @@ function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
       Icon: ImportOutlined,
     },
   ];
+  const organise = [
+    {
+      path: "/categories",
+      id: "categories",
+      label: t("categoriesTitle"),
+      Icon: TagsOutlined,
+    },
+    {
+      path: "/recurring-commitments",
+      id: "recurring-commitments",
+      label: t("recurring-commitments"),
+      Icon: RetweetOutlined,
+    },
+    {
+      path: "/categorization-rules",
+      id: "categorization-rules",
+      label: t("categorization-rules"),
+      Icon: FilterOutlined,
+    },
+    {
+      path: "/scenarios",
+      id: "scenarios",
+      label: t("scenarios"),
+      Icon: ExperimentOutlined,
+    },
+    {
+      path: "/connections",
+      id: "connections",
+      label: t("connectedApps"),
+      Icon: ApiOutlined,
+    },
+    {
+      path: "/settings",
+      id: "settings",
+      label: t("settings"),
+      Icon: SettingOutlined,
+    },
+  ];
+  const exact = (path: string) =>
+    path === "/reports"
+      ? reportPaths.includes(location.pathname)
+      : location.pathname === path;
   const newTransaction = () => setDraft({ resource: "transactions" });
+  const navLink = ({
+    path,
+    id,
+    label,
+    Icon,
+  }: {
+    path: string;
+    id: string;
+    label: string;
+    Icon: typeof SettingOutlined;
+  }) => (
+    <Link
+      id={`nav-link-${id}`}
+      key={path}
+      to={path}
+      className={exact(path) ? "active" : ""}
+      aria-current={exact(path) ? "page" : undefined}
+    >
+      <Icon aria-hidden />
+      <span>{label}</span>
+    </Link>
+  );
   return (
     <div
       className={`finance-shell ${dark ? "finance-dark" : ""} ${location.pathname === "/" ? "finance-overview-shell" : ""}`}
     >
-      <header className="finance-topbar finance-glass">
+      {/* Wide screens: a frosted sidebar, like a Mac app's source list. */}
+      <aside className="finance-sidebar finance-glass">
         <Link to="/" className="finance-brand">
           <i className="finance-brand-mark" aria-hidden />
           {t("appName")}
         </Link>
-        <nav className="finance-nav" aria-label={t("mainNavigation")}>
-          {primary.map(({ path, id, label, Icon }) => (
-            <Link
-              id={`nav-link-${id}`}
-              key={path}
-              to={path}
-              className={isActive(path) ? "active" : ""}
-              aria-current={isActive(path) ? "page" : undefined}
-            >
-              <Icon aria-hidden />
-              {label}
-            </Link>
-          ))}
-        </nav>
-        <div className="finance-topbar-spacer" aria-hidden="true" />
         <Button
           id="topbar-new-transaction"
-          className="finance-topbar-new"
+          className="finance-sidebar-new"
           type="primary"
           icon={<PlusOutlined />}
           onClick={newTransaction}
-          aria-label={t("newTransaction")}
+          block
         >
-          <span className="finance-topbar-new-label">
-            {t("newTransaction")}
-          </span>
+          {t("newTransaction")}
         </Button>
-        <Link
-          id="nav-link-settings"
-          to="/settings"
-          className={`finance-topbar-icon ${isActive("/settings") ? "active" : ""}`}
-          aria-label={t("settings")}
-          aria-current={isActive("/settings") ? "page" : undefined}
-          title={t("settings")}
-        >
-          <SettingOutlined />
+        <nav className="finance-nav" aria-label={t("mainNavigation")}>
+          {primary.map(navLink)}
+          <span className="finance-nav-section">{t("organization")}</span>
+          {organise.map(navLink)}
+        </nav>
+        <div className="finance-sidebar-account">
+          <UserPhoto user={user} compact />
+          <span className="finance-sidebar-name">{user.displayName}</span>
+        </div>
+      </aside>
+      {/* Phones: a light header; the avatar opens everything else. */}
+      <header className="finance-mobile-head">
+        <Link to="/" className="finance-brand">
+          <i className="finance-brand-mark" aria-hidden />
+          {t("appName")}
         </Link>
-        <UserPhoto user={user} compact />
+        <button
+          id="mobile-more-button"
+          type="button"
+          className="finance-mobile-avatar"
+          aria-label={t("more")}
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen(true)}
+        >
+          <UserAvatar user={user} />
+        </button>
       </header>
       <main
         id={`page-${location.pathname === "/" ? "overview" : location.pathname.slice(1)}`}
@@ -326,6 +394,7 @@ function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
             key={path}
             to={path}
             className={isActive(path) ? "active" : ""}
+            aria-current={isActive(path) ? "page" : undefined}
           >
             <Icon aria-hidden />
             <span>{label}</span>
@@ -340,29 +409,18 @@ function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
           aria-label={t("newTransaction")}
           onClick={newTransaction}
         />
-        <Link
-          id="mobile-nav-reports"
-          to="/reports"
-          className={isActive("/reports") ? "active" : ""}
-        >
-          <BarChartOutlined aria-hidden />
-          <span>{t("reports")}</span>
-        </Link>
-        <Button
-          id="mobile-more-button"
-          type="text"
-          htmlType="button"
-          className={
-            moreOpen ||
-            !["/", "/transactions", "/reports"].some((path) => isActive(path))
-              ? "active"
-              : ""
-          }
-          onClick={() => setMoreOpen(true)}
-        >
-          <MenuOutlined aria-hidden />
-          <span>{t("more")}</span>
-        </Button>
+        {[primary[2]!, primary[3]!].map(({ path, id, label, Icon }) => (
+          <Link
+            id={`mobile-nav-${id}`}
+            key={path}
+            to={path}
+            className={isActive(path) ? "active" : ""}
+            aria-current={isActive(path) ? "page" : undefined}
+          >
+            <Icon aria-hidden />
+            <span>{label}</span>
+          </Link>
+        ))}
       </nav>
       <Drawer
         open={moreOpen}
@@ -387,7 +445,6 @@ function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
       >
         <div className="finance-menu-grid">
           {[
-            ["/budgets", t("budgets"), WalletOutlined],
             ["/imports", t("imports"), ImportOutlined],
             ["/category-report", t("categoryReport"), BarChartOutlined],
             ["/settings", t("settings"), SettingOutlined],
