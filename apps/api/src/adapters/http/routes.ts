@@ -48,9 +48,15 @@ function query(request: FastifyRequest): Record<string, JsonValue> {
   }
   return result;
 }
+/** Language belongs to the person; every other setting to the account. */
+export type LanguagePreference = {
+  get(request: FastifyRequest): string;
+  set(request: FastifyRequest, language: string): Promise<void>;
+};
 export function registerRoutes(
   app: FastifyInstance,
   finance: (request: FastifyRequest) => FinanceUseCases,
+  language: LanguagePreference,
 ): void {
   app.get("/api/v1/categories", async (request) =>
     toJson(
@@ -277,17 +283,20 @@ export function registerRoutes(
     );
     return reply.code(204).send();
   });
-  app.get("/api/v1/settings", async (request) =>
-    toJson(p.SettingsSchema, await finance(request).settings()),
-  );
-  app.patch("/api/v1/settings", async (request) =>
-    toJson(
-      p.SettingsSchema,
-      await finance(request).updateSettings(
-        decode(p.SettingsSchema, request.body),
-      ),
-    ),
-  );
+  app.get("/api/v1/settings", async (request) => {
+    const settings = await finance(request).settings();
+    settings.language = language.get(request);
+    return toJson(p.SettingsSchema, settings);
+  });
+  app.patch("/api/v1/settings", async (request) => {
+    const input = decode(p.SettingsSchema, request.body);
+    const chosen = input.language;
+    // The account keeps no language of its own; validation still applies.
+    const saved = await finance(request).updateSettings(input);
+    await language.set(request, chosen);
+    saved.language = chosen;
+    return toJson(p.SettingsSchema, saved);
+  });
   app.get("/api/v1/transactions", async (request) => {
     const q = query(request);
     for (const key of ["page", "pageSize"])

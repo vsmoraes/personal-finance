@@ -14,9 +14,19 @@ const redirectUri = "https://assistant.example/oauth/callback";
 let context: Awaited<ReturnType<typeof buildApp>>;
 let directory: string;
 let sessionCookie = "";
+let accountId = "";
 
+/** Web API calls work in the signed-in person's personal account. */
 async function inject(options: InjectOptions) {
-  return context.app.inject(options);
+  const url = typeof options.url === "string" ? options.url : "";
+  return context.app.inject(
+    url.startsWith("/api/v1/") && accountId
+      ? {
+          ...options,
+          headers: { "x-account-id": accountId, ...options.headers },
+        }
+      : options,
+  );
 }
 const form = (values: Record<string, string>) =>
   new URLSearchParams(values).toString();
@@ -51,6 +61,12 @@ beforeEach(async () => {
     payload: { credential: "test" },
   });
   sessionCookie = String(login.headers["set-cookie"]).split(";")[0] ?? "";
+  const accounts = await inject({
+    url: "/api/v1/accounts",
+    headers: { cookie: sessionCookie },
+  });
+  accountId = (JSON.parse(accounts.body) as { personalAccountId: string })
+    .personalAccountId;
 });
 afterEach(async () => {
   await context.app.close();
@@ -61,6 +77,10 @@ afterEach(async () => {
 async function connect(options: {
   allowWrite: boolean;
   confidential?: boolean;
+  /** The account to choose on the consent screen; personal by default. */
+  account?: string;
+  /** Sends `account` even though the screen does not offer it. */
+  forge?: boolean;
 }) {
   const registered = await inject({
     method: "POST",
@@ -106,6 +126,12 @@ async function connect(options: {
     "form-action 'self' https://assistant.example",
   );
   const nonce = /name="consent" value="([^"]+)"/.exec(consent.body)?.[1] ?? "";
+  expect(consent.body).toContain("Which account can it use?");
+  const account =
+    options.account ??
+    /name="account_id" value="([^"]+)" checked/.exec(consent.body)?.[1] ??
+    "";
+  if (!options.forge) expect(consent.body).toContain(`value="${account}"`);
   const consentCookie =
     String(consent.headers["set-cookie"]).split(";")[0] ?? "";
   const approved = await inject({
@@ -119,10 +145,16 @@ async function connect(options: {
     payload: form({
       ...Object.fromEntries(query.entries()),
       consent: nonce,
+      account_id: account,
       decision: "approve",
       ...(options.allowWrite ? { allow_write: "1" } : {}),
     }),
   });
+  if (options.forge) {
+    expect(approved.statusCode).toBe(400);
+    expect(approved.body).toContain("Choose one of your accounts");
+    throw new Error("CONSENT_REFUSED");
+  }
   expect(approved.statusCode, approved.body).toBe(303);
   const location = new URL(String(approved.headers.location));
   expect(location.origin + location.pathname).toBe(redirectUri);
@@ -981,5 +1013,60 @@ describe("assistant connectors", () => {
     expect(denied.statusCode).toBe(303);
     expect(String(denied.headers.location)).toContain("error=access_denied");
     expect(String(denied.headers.location)).toContain("state=abc");
+  });
+
+  it("reaches only the account it was made for, and stops when access ends", async () => {
+    const household = await inject({
+      method: "POST",
+      url: "/api/v1/households",
+      headers: { origin, cookie: sessionCookie },
+      payload: { name: "Casa" },
+    });
+    const householdId = (JSON.parse(household.body) as { id: string }).id;
+    const { access_token: token } = await connect({
+      allowWrite: true,
+      account: householdId,
+    });
+    const added = await call(token, "add_transaction", {
+      amount: 30,
+      category: "groceries",
+      merchant: "Feira",
+      date: "2026-03-14",
+    });
+    const id = (added.structuredContent?.["transaction"] as { id: string }).id;
+    const read = (account: string) =>
+      inject({
+        url: `/api/v1/transactions/${id}`,
+        headers: { cookie: sessionCookie, "x-account-id": account },
+      });
+    expect((await read(householdId)).statusCode).toBe(200);
+    expect((await read(accountId)).statusCode).toBe(404);
+    // The connection is listed under the household, not the personal account.
+    const listed = async (account: string) =>
+      (
+        JSON.parse(
+          (
+            await inject({
+              url: "/api/v1/connections",
+              headers: { cookie: sessionCookie, "x-account-id": account },
+            })
+          ).body,
+        ) as { connections: unknown[] }
+      ).connections;
+    expect(await listed(householdId)).toHaveLength(1);
+    expect(await listed(accountId)).toHaveLength(0);
+    // Deleting the household ends the connection.
+    await inject({
+      method: "DELETE",
+      url: `/api/v1/accounts/${householdId}`,
+      headers: { origin, cookie: sessionCookie },
+    });
+    expect((await rpc(token, "tools/list")).status).toBe(401);
+  });
+
+  it("refuses an account the person does not belong to on the consent screen", async () => {
+    await expect(
+      connect({ allowWrite: false, account: "acct_someone-else", forge: true }),
+    ).rejects.toThrow("CONSENT_REFUSED");
   });
 });

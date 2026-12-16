@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { AccountBadge } from "../account-context.tsx";
+
 export interface PageTitleProps {
   title: string;
   subtitle?: string;
@@ -18,6 +20,7 @@ export function PageTitle({
   return (
     <section className="finance-page-head">
       <div className="finance-page-head-text">
+        <AccountBadge />
         <h1>{title}</h1>
         {subtitle && <p className="finance-page-description">{subtitle}</p>}
       </div>

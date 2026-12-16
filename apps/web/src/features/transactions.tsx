@@ -9,7 +9,13 @@ import {
   type Transaction,
 } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
 import { parseAmount } from "../../../../packages/domain/src/money.ts";
-import { getMessage, request, useRefresh, useSettings } from "../shared/api.ts";
+import {
+  accountUrl,
+  getMessage,
+  request,
+  useRefresh,
+  useSettings,
+} from "../shared/api.ts";
 import {
   Button,
   Dropdown,
@@ -176,7 +182,7 @@ export function Transactions() {
                   label: (
                     <Typography.Link
                       id="transaction-export-csv"
-                      href="/api/v1/export?format=csv"
+                      href={accountUrl("export?format=csv")}
                     >
                       {t("exportCsv")}
                     </Typography.Link>
@@ -187,7 +193,7 @@ export function Transactions() {
                   label: (
                     <Typography.Link
                       id="transaction-export-json"
-                      href="/api/v1/export?format=json"
+                      href={accountUrl("export?format=json")}
                     >
                       {t("exportJson")}
                     </Typography.Link>

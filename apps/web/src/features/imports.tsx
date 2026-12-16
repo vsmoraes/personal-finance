@@ -9,7 +9,7 @@ import {
   type ImportResponse,
   ImportResponseSchema,
 } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
-import { request, useRefresh, useSettings } from "../shared/api.ts";
+import { accountUrl, request, useRefresh, useSettings } from "../shared/api.ts";
 import {
   Button,
   Card,
@@ -427,7 +427,7 @@ export function Imports() {
           <Flex gap="small" wrap>
             <Button
               id="import-download-errors"
-              href={`/api/v1/imports/${preview.id}/errors`}
+              href={accountUrl(`imports/${preview.id}/errors`)}
             >
               {t("downloadErrors")}
             </Button>

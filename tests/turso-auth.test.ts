@@ -10,31 +10,44 @@ import {
   TransactionSchema,
   TransactionType,
 } from "../packages/contracts/src/finance/v1/finance_pb.js";
-import { tursoAuth } from "../packages/database/src/auth.js";
-import {
-  createTursoAdapter,
-  openTurso,
-} from "../packages/database/src/turso.js";
+import { openDatabase } from "../packages/database/src/index.js";
+import { engineOf } from "../packages/database/src/testing.js";
 
-it("migrates libSQL, keeps the system profile, and shares attributed records", async () => {
+it("migrates libSQL, keeps the system profile, and credits creators within an account", async () => {
   const directory = mkdtempSync(join(tmpdir(), "finance-libsql-auth-"));
   try {
-    const connection = await openTurso(
-      `file:${join(directory, "finance.db")}`,
-      "",
-    );
+    const database = await openDatabase({
+      driver: "turso",
+      url: `file:${join(directory, "finance.db")}`,
+      authToken: "",
+    });
     try {
-      const auth = tursoAuth(connection.client);
-      const alice = await auth.findOrCreateUser({
+      const people = database.directory;
+      const alice = await people.findOrCreateUser({
         sub: "alice",
         name: "Alice",
         picture: "https://lh3.googleusercontent.com/alice.png",
+        email: "alice@example.com",
       });
-      const bob = await auth.findOrCreateUser({ sub: "bob", name: "Bob" });
-      const storeAlice = createTursoAdapter(connection.client, alice.id);
-      const storeBob = createTursoAdapter(connection.client, bob.id);
+      const bob = await people.findOrCreateUser({
+        sub: "bob",
+        name: "Bob",
+        email: "bob@example.com",
+      });
+      const householdId = await people.createHousehold(alice.id, "Casa");
+      await people.invite(
+        await people.membership(alice.id, householdId),
+        "bob@example.com",
+      );
+      const [invite] = await people.invitesFor(bob);
+      await people.acceptInvite(bob, invite?.id ?? "");
+      const storeAlice = database.account(
+        await people.membership(alice.id, householdId),
+      );
+      const storeBob = database.account(
+        await people.membership(bob.id, householdId),
+      );
       expect(await storeAlice.repositories.categories.list()).toHaveLength(22);
-      expect(await storeBob.repositories.categories.list()).toHaveLength(22);
       const scenario = create(ScenarioSchema, {
         id: "shared-scenario",
         name: "Shared",
@@ -61,24 +74,25 @@ it("migrates libSQL, keeps the system profile, and shares attributed records", a
         creatorDisplayName: "Alice",
         creatorPictureUrl: "https://lh3.googleusercontent.com/alice.png",
       });
-      expect(await storeBob.repositories.transactions.list()).toContainEqual(
-        expect.objectContaining({
-          id: transaction.id,
-          creatorDisplayName: "Alice",
-        }),
+      // Bob's personal account does not see the household's rows.
+      const bobPersonal = database.account(
+        await people.membership(bob.id, await people.personalAccountId(bob.id)),
       );
-      const row = await connection.client.execute({
-        sql: "SELECT created_by_user_id, created_at FROM scenarios WHERE id = ?",
-        args: [scenario.id],
-      });
-      expect(row.rows[0]?.["created_by_user_id"]).toBe(alice.id);
-      expect(typeof row.rows[0]?.["created_at"]).toBe("string");
-      const system = await connection.client.execute(
-        "SELECT id FROM users WHERE id = 'system'",
+      expect(
+        await bobPersonal.repositories.transactions.get(transaction.id),
+      ).toBeUndefined();
+      const engine = engineOf(database);
+      const [row] = await engine.all(
+        "SELECT created_by_user_id, created_at FROM scenarios WHERE id = ?",
+        [scenario.id],
       );
-      expect(system.rows).toHaveLength(1);
+      expect(row?.["created_by_user_id"]).toBe(alice.id);
+      expect(typeof row?.["created_at"]).toBe("string");
+      expect(
+        await engine.all("SELECT id FROM users WHERE id = 'system'"),
+      ).toHaveLength(1);
     } finally {
-      connection.close();
+      database.close();
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -86,19 +100,20 @@ it("migrates libSQL, keeps the system profile, and shares attributed records", a
 });
 
 it("stores assistant connections in libSQL with single-use codes and revocable grants", async () => {
-  const { tursoOAuth } = await import("../packages/database/src/oauth.js");
   const directory = mkdtempSync(join(tmpdir(), "finance-libsql-oauth-"));
   try {
-    const connection = await openTurso(
-      `file:${join(directory, "finance.db")}`,
-      "",
-    );
+    const database = await openDatabase({
+      driver: "turso",
+      url: `file:${join(directory, "finance.db")}`,
+      authToken: "",
+    });
     try {
-      const user = await tursoAuth(connection.client).findOrCreateUser({
+      const user = await database.directory.findOrCreateUser({
         sub: "carol",
         name: "Carol",
       });
-      const oauth = tursoOAuth(connection.client);
+      const accountId = await database.directory.personalAccountId(user.id);
+      const oauth = database.oauth;
       await oauth.createClient({
         id: "client-1",
         name: "Assistant",
@@ -112,6 +127,7 @@ it("stores assistant connections in libSQL with single-use codes and revocable g
       await oauth.createCode("code-hash", {
         clientId: "client-1",
         userId: user.id,
+        accountId,
         redirectUri: "https://assistant.example/cb",
         codeChallenge: "challenge",
         scope: "finance:read",
@@ -124,6 +140,7 @@ it("stores assistant connections in libSQL with single-use codes and revocable g
         "grant-1",
         "client-1",
         user.id,
+        accountId,
         "finance:read",
       );
       expect(
@@ -131,6 +148,7 @@ it("stores assistant connections in libSQL with single-use codes and revocable g
           "grant-2",
           "client-1",
           user.id,
+          accountId,
           "finance:read finance:write",
         ),
       ).toBe(grant);
@@ -146,12 +164,14 @@ it("stores assistant connections in libSQL with single-use codes and revocable g
       );
       expect(await oauth.findToken("token-hash", "refresh")).toBeUndefined();
       await oauth.touchGrant(grant);
-      expect((await oauth.listGrants(user.id))[0]?.lastUsedAt).toBeTruthy();
+      expect(
+        (await oauth.listGrants(user.id, accountId))[0]?.lastUsedAt,
+      ).toBeTruthy();
       expect(await oauth.deleteGrant(grant, "someone-else")).toBe(false);
       expect(await oauth.deleteGrant(grant, user.id)).toBe(true);
       expect(await oauth.findToken("token-hash", "access")).toBeUndefined();
     } finally {
-      connection.close();
+      database.close();
     }
   } finally {
     rmSync(directory, { recursive: true, force: true });

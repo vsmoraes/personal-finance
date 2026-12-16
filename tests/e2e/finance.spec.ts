@@ -1,12 +1,55 @@
 import { fromJsonString } from "@bufbuild/protobuf";
 import {
   type APIRequestContext,
+  type Browser,
   expect,
   type Page,
-  test,
+  request as apiRequest,
+  test as base,
 } from "@playwright/test";
 
 import { FinanceResponseSchema } from "../../packages/contracts/src/finance/v1/finance_pb.js";
+
+/**
+ * Signs a synthetic person in and returns an API client for their personal
+ * account, plus the session cookie to give a browser page.
+ */
+async function signIn(
+  baseURL: string,
+  credential = "synthetic-e2e-credential",
+) {
+  const origin = new URL(baseURL).origin;
+  const session = await apiRequest.newContext({ baseURL });
+  const csrf = await session.get("/api/v1/auth/csrf");
+  const csrfBody = (await csrf.json()) as { csrfToken: string };
+  const login = await session.post("/api/v1/auth/google", {
+    headers: { origin, "x-csrf-token": csrfBody.csrfToken },
+    data: { credential },
+  });
+  expect(login.ok()).toBe(true);
+  const { personalAccountId } = (await (
+    await session.get("/api/v1/accounts")
+  ).json()) as { personalAccountId: string };
+  const state = await session.storageState();
+  await session.dispose();
+  const cookies = state.cookies.filter(
+    (cookie) => cookie.name === "finance_session",
+  );
+  const api = await apiRequest.newContext({
+    baseURL,
+    storageState: state,
+    extraHTTPHeaders: { origin, "x-account-id": personalAccountId },
+  });
+  return { api, cookies, origin, personalAccountId };
+}
+
+const test = base.extend({
+  request: async ({ baseURL }, provide) => {
+    const { api } = await signIn(baseURL ?? "http://127.0.0.1:8083");
+    await provide(api);
+    await api.dispose();
+  },
+});
 
 test.beforeEach(async ({ request, page, baseURL }) => {
   await page.route(
@@ -470,12 +513,18 @@ test("CSV upload, mapping, preview and confirmation use IDs", async ({
   await page.locator("#import-preview").click();
   await expect(page.locator("#import-confirm")).toBeEnabled();
   await page.locator("#import-confirm").click();
-  expect(
-    fromJsonString(
-      FinanceResponseSchema,
-      await (await request.get(`/api/v1/transactions?search=${source}`)).text(),
-    ).transactions,
-  ).toHaveLength(1);
+  // The import finishes after the click returns; wait for it.
+  await expect
+    .poll(
+      async () =>
+        fromJsonString(
+          FinanceResponseSchema,
+          await (
+            await request.get(`/api/v1/transactions?search=${source}`)
+          ).text(),
+        ).transactions.length,
+    )
+    .toBe(1);
   await removeTransactions(request, source);
 });
 
@@ -620,4 +669,148 @@ test("a rule with amount limits saves them in the Settings currency", async ({
   await expect(page.locator("#minAmount")).toHaveValue("10.50");
   await page.locator("#entry-delete-button").click();
   await page.locator("#categorization-rules-delete-confirm").click();
+});
+
+/** A second browser, signed in as another synthetic person. */
+async function personPage(browser: Browser, baseURL: string, name: string) {
+  const person = await signIn(baseURL, `synthetic-e2e-credential:${name}`);
+  const context = await browser.newContext({
+    baseURL,
+    ...(isMobile()
+      ? {
+          viewport: { width: 390, height: 844 },
+          isMobile: true,
+          hasTouch: true,
+        }
+      : {}),
+  });
+  await context.route(
+    "https://lh3.googleusercontent.com/e2e-avatar.svg",
+    (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>',
+      }),
+  );
+  await context.addCookies(
+    person.cookies.map((cookie) => ({
+      name: cookie.name,
+      value: cookie.value,
+      url: person.origin,
+    })),
+  );
+  const settings = (await (
+    await person.api.get("/api/v1/settings")
+  ).json()) as Record<string, unknown>;
+  await person.api.patch("/api/v1/settings", {
+    headers: { origin: person.origin },
+    data: { ...settings, language: "en" },
+  });
+  return { ...person, page: await context.newPage(), context };
+}
+
+test("keeps each person's money private", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const other = await personPage(
+    browser,
+    baseURL ?? "",
+    `private${test.info().project.name}`,
+  );
+  try {
+    const note = `private-${Date.now()}`;
+    const created = await other.api.post("/api/v1/transactions", {
+      headers: { origin: other.origin, "idempotency-key": `key-${note}` },
+      data: {
+        date: { year: 2026, month: 3, day: 2 },
+        type: "TRANSACTION_TYPE_EXPENSE",
+        categoryId: "groceries",
+        amount: { minorUnits: "4321", currencyCode: "EUR" },
+        counterparty: note,
+        includeInBudget: true,
+      },
+    });
+    expect(created.status()).toBe(201);
+    await other.page.goto(`/transactions?period=2026-03&search=${note}`);
+    await expect(other.page.getByText(note).first()).toBeVisible();
+    await page.goto(`/transactions?period=2026-03&search=${note}`);
+    await expect(page.locator("#page-transactions")).toBeVisible();
+    await expect(page.getByText(note)).toHaveCount(0);
+  } finally {
+    await other.context.close();
+    await other.api.dispose();
+  }
+});
+
+test("shares a household after an in-app invite, and keeps personal money apart", async ({
+  browser,
+  baseURL,
+}) => {
+  const project = test.info().project.name;
+  const ana = await personPage(browser, baseURL ?? "", `ana${project}`);
+  const rui = await personPage(browser, baseURL ?? "", `rui${project}`);
+  let householdId = "";
+  try {
+    // Ana creates the household and invites Rui by email, in the app.
+    await ana.page.goto("/accounts");
+    await ana.page.locator("#household-create-name").fill("Casa E2E");
+    await ana.page.locator("#household-create-submit").click();
+    await expect(ana.page.locator("#household-name")).toHaveValue("Casa E2E");
+    await ana.page
+      .locator("#household-invite-email")
+      .fill(`rui${project}@example.com`);
+    await ana.page.locator("#household-invite-submit").click();
+    await expect(ana.page.getByText(`rui${project}@example.com`)).toBeVisible();
+    householdId = (
+      (await (await ana.api.get("/api/v1/accounts")).json()) as {
+        accounts: { id: string; kind: string }[];
+      }
+    ).accounts.find((account) => account.kind === "household")!.id;
+
+    // Rui sees the invite on the Overview and accepts it.
+    await rui.page.goto("/");
+    await expect(rui.page.locator("#invite-banner")).toContainText("Casa E2E");
+    await rui.page.locator("#invite-banner-accept").click();
+    await expect(
+      rui.page.locator(".finance-page-head .finance-account-badge"),
+    ).toContainText("Casa E2E");
+
+    // Money Ana adds to the household shows for Rui, not in his personal account.
+    const note = `shared-${Date.now()}`;
+    const created = await ana.api.post("/api/v1/transactions", {
+      headers: {
+        origin: ana.origin,
+        "x-account-id": householdId,
+        "idempotency-key": `key-${note}`,
+      },
+      data: {
+        date: { year: 2026, month: 3, day: 2 },
+        type: "TRANSACTION_TYPE_EXPENSE",
+        categoryId: "groceries",
+        amount: { minorUnits: "999", currencyCode: "EUR" },
+        counterparty: note,
+        includeInBudget: true,
+      },
+    });
+    expect(created.status()).toBe(201);
+    await rui.page.goto(`/transactions?period=2026-03&search=${note}`);
+    await expect(rui.page.getByText(note).first()).toBeVisible();
+    if (isMobile()) {
+      await rui.page.locator("#mobile-more-button").click();
+      await rui.page.locator("#mobile-account-switch-personal").click();
+    } else await rui.page.locator("#account-switch-personal").click();
+    await expect(rui.page.locator("#page-transactions")).toBeVisible();
+    await expect(rui.page.getByText(note)).toHaveCount(0);
+  } finally {
+    if (householdId)
+      await ana.api.delete(`/api/v1/accounts/${householdId}`, {
+        headers: { origin: ana.origin },
+      });
+    for (const person of [ana, rui]) {
+      await person.context.close();
+      await person.api.dispose();
+    }
+  }
 });

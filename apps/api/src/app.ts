@@ -11,19 +11,13 @@ import Fastify from "fastify";
 
 import { FinanceApplication } from "../../../packages/application/src/finance-application.js";
 import * as p from "../../../packages/contracts/src/finance/v1/finance_pb.js";
-import { createSqliteAdapter } from "../../../packages/database/src/adapter.js";
-import { sqliteAuth, tursoAuth } from "../../../packages/database/src/auth.js";
 import type { DatabaseConfig } from "../../../packages/database/src/config.js";
-import * as tables from "../../../packages/database/src/index.js";
 import {
-  sqliteOAuth,
-  tursoOAuth,
-} from "../../../packages/database/src/oauth.js";
-import {
-  createTursoAdapter,
-  openTurso,
-} from "../../../packages/database/src/turso.js";
+  type Membership,
+  openDatabase,
+} from "../../../packages/database/src/index.js";
 import { assert, DomainError } from "../../../packages/domain/src/money.js";
+import { registerAccounts } from "./accounts.js";
 import { registerRoutes } from "./adapters/http/routes.js";
 import { csvAdapter } from "./adapters/import/csv.js";
 import { type GoogleVerifier, googleVerifier, registerAuth } from "./auth.js";
@@ -44,10 +38,7 @@ export async function buildApp(
     driver: "sqlite" as const,
     url: `file:${options.database ?? "data/finance.db"}`,
   };
-  const store =
-    config.driver === "sqlite"
-      ? tables.openDatabase(config.url.replace(/^file:/, ""))
-      : await openTurso(config.url, config.authToken);
+  const database = await openDatabase(config);
   const clientId = options.clientId ?? process.env["GOOGLE_CLIENT_ID"];
   if (!clientId) throw new Error("GOOGLE_CLIENT_ID is required");
   const production = process.env["NODE_ENV"] === "production";
@@ -175,28 +166,24 @@ export async function buildApp(
         ),
       );
   });
-  app.addHook("onClose", async () => {
-    if ("sqlite" in store) store.sqlite.close();
-    else store.close();
-  });
+  app.addHook("onClose", async () => database.close());
   app.get("/healthz", async () => ({ status: "ok" }));
   app.get("/readyz", async () => {
-    if ("sqlite" in store) store.sqlite.prepare("SELECT 1").get();
-    else await store.client.execute("SELECT 1");
+    await database.ping();
     return { status: "ready" };
   });
   const auth = registerAuth(app, {
-    database: "sqlite" in store ? sqliteAuth(store) : tursoAuth(store.client),
+    database: database.directory,
     clientId,
     origins,
     secure: origins[0]?.startsWith("https://") ?? false,
     verify: options.verifyGoogle ?? googleVerifier(clientId),
   });
-  function financeFor(userId: string) {
+  // Finance code gets an account connection, opened from a membership that
+  // the directory checked; there is no path to data without one.
+  function financeFor(membership: Membership) {
     return new FinanceApplication(
-      "sqlite" in store
-        ? createSqliteAdapter(store, userId)
-        : createTursoAdapter(store.client, userId),
+      database.account(membership),
       {
         id: randomUUID,
         now: () => new Date().toISOString(),
@@ -205,19 +192,39 @@ export async function buildApp(
       csvAdapter,
     );
   }
-  const finance = (request: FastifyRequest) => financeFor(auth.userId(request));
-  registerRoutes(app, finance);
+  const accounts = registerAccounts(app, {
+    directory: database.directory,
+    user: (request) => auth.user(request),
+    signOut: (reply) => auth.signOut(reply),
+  });
+  const finance = (request: FastifyRequest) =>
+    financeFor(accounts.membership(request));
+  registerRoutes(app, finance, {
+    get: (request) => auth.user(request).language,
+    set: (request, language) =>
+      database.directory.setLanguage(auth.userId(request), language),
+  });
   // Assistant connectors (Claude, ChatGPT): OAuth sign-in plus an MCP endpoint.
   const oauth = registerOAuth(app, {
-    database: "sqlite" in store ? sqliteOAuth(store) : tursoOAuth(store.client),
+    database: database.oauth,
+    directory: database.directory,
     origin: origins[0] ?? "http://localhost:8080",
     secure: origins[0]?.startsWith("https://") ?? false,
     user: (request) => auth.user(request),
+    membership: (request) => accounts.membership(request),
   });
   registerMcp(app, {
     verify: (header) => oauth.verify(header),
     resourceMetadataUrl: oauth.resourceMetadataUrl,
-    finance: financeFor,
+    // A connection opens only the account it was made for, and only while
+    // its person still belongs to that account.
+    finance: async (identity) =>
+      financeFor(
+        await database.directory.membership(
+          identity.user.id,
+          identity.grant.accountId,
+        ),
+      ),
   });
   const webRoot = options.webRoot ?? resolve("apps/web/dist");
   if (existsSync(webRoot)) {
@@ -237,5 +244,5 @@ export async function buildApp(
   }
   // The store is exposed for the SQLite-only integration harness. Runtime
   // operations use the driver-neutral FinanceStore above.
-  return { app, store: store as ReturnType<typeof tables.openDatabase> };
+  return { app, database };
 }

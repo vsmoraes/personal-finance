@@ -26,25 +26,16 @@ The application must allow a person to:
 
 ## 2. Scope
 
-This version is a single-profile application.
+Every piece of financial data belongs to exactly one account, and nobody can see an account they are not a member of.
 
-Do not implement:
-
-- User registration.
-- User accounts.
-- Login or logout.
-- Authentication.
-- Sessions.
-- Roles or permissions.
-- Multi-tenancy.
-- Administrative user management.
-- User invitations.
-- Password management.
-- Per-user data isolation.
-
-Design the architecture so authentication and multi-user support can be added later without rewriting the entire domain, but do not implement them now.
-
-Do not include `user_id` columns or pretend that multi-user functionality already exists.
+- Anyone can sign up with Google. The first sign-in creates the person's **personal account**, which only they can open.
+- A **household account** is a separate account with its own data, shared by its members. A person belongs to no household or to exactly one.
+- Every household member has the same rights: rename, invite, cancel invites, remove members, leave, and delete the household. The last member to leave deletes it.
+- Invites happen only in the app: a member enters a Google email address, and the person sees the invite after signing in with that verified address. Invites do not expire. No email is sent.
+- Transactions, categories, budgets, recurring commitments, rules, what-if plans, imports and settings (including currency and theme) belong to the account. Language is a personal setting.
+- Assistant connections (Claude, ChatGPT) are made for one account, chosen on the consent screen.
+- People can delete their account; that deletes their personal account and its data and removes them from their household.
+- The account is mandatory on every database connection (see section 21). Roles, administrative user management and password management are out of scope.
 
 ## 3. Savings-account functionality is out of scope
 
@@ -120,7 +111,6 @@ Use:
 - Node.js on the current active LTS release.
 - TypeScript.
 - Fastify.
-- Drizzle ORM.
 - SQLite.
 - Versioned REST endpoints under `/api/v1`.
 
@@ -685,7 +675,7 @@ API requirements:
 
 ## 21. SQLite persistence
 
-Use SQLite through Drizzle ORM.
+Use SQLite locally and in Docker, and Turso (libSQL) in hosted deployments, through one engine-neutral connection inside `packages/database`. Finance data is reachable only through an account connection opened with a membership the directory issues; every statement it runs is limited to that account, and finance tables key and reference rows by `(account_id, id)`.
 
 Requirements:
 
@@ -1072,10 +1062,9 @@ must remain current when the product changes.
 
 ### Product scope and terminology
 
-- The product is a single-profile finance application. It deliberately has no
-  authentication, account management, sessions, roles, permissions, or
-  multi-tenancy. It must run only locally or behind an authenticated proxy or
-  VPN on a trusted private network.
+- The product has Google sign-in, private personal accounts and shared
+  household accounts, as described in section 2. There are no roles: every
+  household member has the same rights.
 - “Scenarios” is user-facing terminology for **What-if plans**. A plan changes
   forecast assumptions only; it never mutates transactions or budgets.
 - Savings is a calculated reporting value (`income - expenses`), never a

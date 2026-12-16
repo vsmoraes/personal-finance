@@ -2,6 +2,24 @@
 
 All financial endpoints are under `/api/v1`. See [OpenAPI](openapi.json), generated from Protobuf descriptors and route registrations, for paths and message schemas. All requests and responses follow standard Protobuf JSON: camel-case fields, symbolic enum names, and decimal-string int64 values. Default-valued scalar fields may be omitted. Unknown body fields are rejected.
 
+## Accounts
+
+Every finance request names its account in the `X-Account-Id` header; download links may use `?account=<id>` instead. Without one the server answers 400 `ACCOUNT_REQUIRED`. An account the signed-in person does not belong to is answered with 404 `ACCOUNT_NOT_FOUND`, never with its data.
+
+| Method and path                          | Does                                                                                                                              |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /accounts`                          | The person's accounts (personal first) with members and pending invites, invites addressed to them, and their personal account ID |
+| `POST /households` `{name}`              | Creates a household with the person as its first member; 409 `ALREADY_IN_HOUSEHOLD` if they are in one                            |
+| `PATCH /accounts/:id` `{name}`           | Renames a household                                                                                                               |
+| `DELETE /accounts/:id`                   | Deletes a household and all its data                                                                                              |
+| `POST /accounts/:id/invites` `{email}`   | Invites a Google email address; no email is sent                                                                                  |
+| `DELETE /accounts/:id/invites/:inviteId` | Cancels an invite                                                                                                                 |
+| `DELETE /accounts/:id/members/:userId`   | Removes a member, or leaves when it is the person themselves; the last member out deletes the household                           |
+| `POST /invites/:id/accept` / `decline`   | Answers an invite addressed to the person's verified email                                                                        |
+| `DELETE /profile`                        | Deletes the person, their personal account and data, and signs them out                                                           |
+
+Settings are per account, except `language`, which is the person's own and follows them into every account.
+
 `GET /healthz` checks process health; `GET /readyz` verifies the database is readable. Responses carry `X-Request-Id`. Errors use `application/problem+json` with `type`, `title`, `status`, stable `code`, and `requestId`.
 
 ## Transactions

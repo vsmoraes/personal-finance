@@ -4,7 +4,15 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Accounts. Every person gets a private personal account, and people can share one household account, with its own data, by inviting each other in the app. Every household member has the same rights. An account switcher sits in the sidebar and in the phone's More sheet, and pages name the open account once you have more than one. Settings › Accounts manages the household, invites and deleting your account. Assistant connections are made for one chosen account. Settings belong to the account, except language, which is personal.
+- The account is mandatory on every database connection: finance data is reachable only through an account connection opened with a membership the directory checked, every statement it runs is limited to that account, and finance tables key and reference rows by account. Lint, statement, schema and two-engine isolation tests enforce it.
+
 ### Changed
+
+- Migration `0005_accounts` deletes financial data and assistant connections recorded before accounts existed. Sign-ins stay, and each existing person starts with an empty personal account.
+- The database layer uses one engine-neutral connection for SQLite and Turso instead of Drizzle plus a separate Turso adapter. Account deletion and migrations run as atomic batches on both.
 
 - Redesign in the style of Apple's apps: a glass sidebar on wide screens and a floating capsule tab bar on phones (with Budgets as a tab); frosted-glass cards and sheets over a wash of the theme's colours in light, dark and custom themes; system font, larger bold titles and figures; filled category icons; spring motion. The Overview shows what you saved with month bars, income and spending tiles, a budget ring, and where the money went. Budgets show what's left with a stacked bar by category and a ring per budget. The new-transaction sheet has an Expense/Income switch, a large amount field, category chips and a live budget hint. Phone forms are iOS-style grouped lists. Dialogs and sheet button bars stay opaque for legibility, and reduced-transparency settings make everything solid. See `docs/design-system.md`.
 

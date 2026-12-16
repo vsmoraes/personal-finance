@@ -61,7 +61,7 @@ Useful commands:
 | `make logs`                              | Follow application logs                                     |
 | `ENVIRONMENT=development make seed-demo` | Add synthetic 2025–2026 data locally                        |
 
-Demo seeding is development-only. Production startup never loads demo data.
+Demo data goes into the personal account of `DEMO_EMAIL`, or of the most recent person to sign in; sign in once before seeding. Demo seeding is development-only. Production startup never loads demo data.
 
 ## Deploy to Synology
 
@@ -90,7 +90,7 @@ Fastify writes structured server and request logs to stdout. Look for its `Serve
 
 This repository is currently packaged for a long-running Docker server, not as a Vercel Function. Vercel's Fastify auto-detection requires a recognized entrypoint name at the project root or under `src/`; this repo's runnable entrypoint is `apps/api/src/main.ts`. A Vercel deployment needs its own entrypoint/build configuration, and its ephemeral filesystem cannot persist the default SQLite database. Use the existing Turso driver (or another persistent database) for that deployment. If Vercel shows only `Application exited with code 1` and none of the startup messages above, check that it is actually invoking this server entrypoint.
 
-All signed-in users share the same resources and settings. The migration creates a `system` user and attributes existing records to it; new records store their creator's internal user ID and creation time. Legacy creation times are copied from record payloads where available; otherwise the migration time is recorded. No per-user access restriction or ownership claim is inferred from the old data.
+Anyone can sign in with Google and gets a private personal account. People can share a household account by inviting each other in the app (Settings › Accounts). Every finance request names its account, and the server checks membership before touching data; see `docs/architecture.md`. Migration `0005_accounts` deletes financial data recorded before accounts existed and gives every existing person an empty personal account.
 
 All finance API routes require a valid session. The minimal sign-in bootstrap (`/api/v1/auth/config`, `/api/v1/auth/csrf`, `/api/v1/auth/google`) must be reachable before authentication; `/healthz` and `/readyz` remain data-free operational probes. Unauthenticated visitors see only the login page. There is no unauthenticated finance data access.
 
