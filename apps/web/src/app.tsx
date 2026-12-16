@@ -10,6 +10,7 @@ import {
   SettingOutlined,
   SwapOutlined,
   TagsOutlined,
+  TeamOutlined,
   WalletOutlined,
 } from "@ant-design/icons";
 import { create } from "@bufbuild/protobuf";
@@ -25,6 +26,7 @@ import {
   type Settings,
   SettingsSchema,
 } from "../../../packages/contracts/src/finance/v1/finance_pb.ts";
+import { AccountsPage } from "./features/accounts.tsx";
 import { Budgets } from "./features/budgets.tsx";
 import { Configuration } from "./features/configuration.tsx";
 import { Connections } from "./features/connections.tsx";
@@ -34,6 +36,11 @@ import { Overview } from "./features/overview.tsx";
 import { CategoryReport, YearReport } from "./features/reports.tsx";
 import { SettingsPage } from "./features/settings.tsx";
 import { Transactions } from "./features/transactions.tsx";
+import {
+  AccountBadge,
+  AccountProvider,
+  AccountSwitcher,
+} from "./shared/accounts.tsx";
 import { saveMessage, useRefresh, useSettings } from "./shared/api.ts";
 import {
   type AuthUser,
@@ -70,7 +77,14 @@ export function App() {
     window.location.replace(safeNext());
     return <Loading />;
   }
-  return <AuthenticatedApp user={session.data.user} />;
+  // Every screen below works in one account; switching remounts them all.
+  return (
+    <AccountProvider>
+      {(account) => (
+        <AuthenticatedApp key={account.id} user={session.data.user} />
+      )}
+    </AccountProvider>
+  );
 }
 
 /** On first use, replace the seeded UTC timezone with the browser's own. */
@@ -173,6 +187,7 @@ function AuthenticatedApp({ user }: { user: AuthUser }) {
 
 const settingsPaths = [
   "/settings",
+  "/accounts",
   "/categories",
   "/recurring-commitments",
   "/categorization-rules",
@@ -265,6 +280,12 @@ function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
       Icon: ApiOutlined,
     },
     {
+      path: "/accounts",
+      id: "accounts",
+      label: t("accountsTitle"),
+      Icon: TeamOutlined,
+    },
+    {
       path: "/settings",
       id: "settings",
       label: t("settings"),
@@ -308,6 +329,7 @@ function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
           <i className="finance-brand-mark" aria-hidden />
           {t("appName")}
         </Link>
+        <AccountSwitcher />
         <Button
           id="topbar-new-transaction"
           className="finance-sidebar-new"
@@ -334,6 +356,7 @@ function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
           <i className="finance-brand-mark" aria-hidden />
           {t("appName")}
         </Link>
+        <AccountBadge />
         <button
           id="mobile-more-button"
           type="button"
@@ -380,6 +403,7 @@ function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
           <Route path="/imports" element={<Imports />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/connections" element={<Connections />} />
+          <Route path="/accounts" element={<AccountsPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
@@ -443,6 +467,10 @@ function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
         rootClassName="finance-sheet-root"
         id="mobile-more-sheet"
       >
+        <AccountSwitcher
+          idPrefix="mobile-account-switch"
+          onSwitch={() => setMoreOpen(false)}
+        />
         <div className="finance-menu-grid">
           {[
             ["/imports", t("imports"), ImportOutlined],
@@ -470,6 +498,7 @@ function Workspace({ dark, user }: { dark: boolean; user: AuthUser }) {
             ["/categorization-rules", t("categorization-rules")],
             ["/scenarios", t("scenarios")],
             ["/connections", t("connectedApps")],
+            ["/accounts", t("accountsTitle")],
           ].map(([path, label]) => (
             <Link
               id={`mobile-more-link-${String(path).slice(1)}`}

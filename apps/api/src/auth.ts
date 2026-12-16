@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { OAuth2Client } from "google-auth-library";
 
 import type {
-  AuthDatabase,
   AuthUser,
-} from "../../../packages/database/src/auth.js";
+  Directory,
+} from "../../../packages/database/src/index.js";
 import { DomainError } from "../../../packages/domain/src/money.js";
 
 const sessionCookie = "finance_session";
@@ -31,6 +31,8 @@ export type GoogleVerifier = (token: string) => Promise<{
   exp: number;
   name?: string;
   picture?: string;
+  email?: string;
+  emailVerified?: boolean;
 }>;
 
 export function googleVerifier(clientId: string): GoogleVerifier {
@@ -50,6 +52,8 @@ export function googleVerifier(clientId: string): GoogleVerifier {
       exp: payload.exp,
       ...(payload.name ? { name: payload.name } : {}),
       ...(payload.picture ? { picture: payload.picture } : {}),
+      ...(payload.email ? { email: payload.email } : {}),
+      emailVerified: payload.email_verified === true,
     };
   };
 }
@@ -57,7 +61,7 @@ export function googleVerifier(clientId: string): GoogleVerifier {
 export function registerAuth(
   app: FastifyInstance,
   options: {
-    database: AuthDatabase;
+    database: Directory;
     clientId: string;
     origins: string[];
     secure: boolean;
@@ -66,6 +70,7 @@ export function registerAuth(
 ): {
   userId(request: FastifyRequest): string;
   user(request: FastifyRequest): AuthUser;
+  signOut(reply: FastifyReply): void;
 } {
   const { database, clientId, origins, secure, verify } = options;
   const attributes = `Path=/; SameSite=Strict${secure ? "; Secure" : ""}`;
@@ -153,6 +158,10 @@ export function registerAuth(
       sub: payload.sub,
       ...(payload.name ? { name: payload.name } : {}),
       ...(payload.picture ? { picture: payload.picture } : {}),
+      // Invites are matched on email, so only a verified address counts.
+      ...(payload.email && payload.emailVerified
+        ? { email: payload.email }
+        : {}),
     });
     const token = randomToken();
     await database.createSession(
@@ -176,6 +185,9 @@ export function registerAuth(
     return { signedOut: true };
   });
   return {
+    signOut(reply) {
+      reply.header("set-cookie", setCookie(sessionCookie, "", 0));
+    },
     userId(request) {
       const user = users.get(request);
       if (!user) throw new DomainError("UNAUTHENTICATED", 401);

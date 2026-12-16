@@ -12,6 +12,22 @@ import {
   FinanceResponseSchema,
   SettingsSchema,
 } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
+/**
+ * The account every finance request works in. The server refuses finance
+ * requests without one, and checks that the signed-in person belongs to it.
+ */
+let currentAccount = "";
+/** Returns true when this replaces a different account that was open. */
+export function setCurrentAccount(id: string): boolean {
+  const replaced = currentAccount !== "" && currentAccount !== id;
+  currentAccount = id;
+  return replaced;
+}
+const accountFree = ["auth/", "accounts", "households", "invites/", "profile"];
+/** A download link for the current account (links cannot send headers). */
+export function accountUrl(path: string) {
+  return `/api/v1/${path}${path.includes("?") ? "&" : "?"}account=${encodeURIComponent(currentAccount)}`;
+}
 export class ApiError extends Error {
   constructor(readonly code: string) {
     super(code);
@@ -29,6 +45,10 @@ export async function request(
       method,
       headers: {
         ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(currentAccount &&
+        !accountFree.some((prefix) => path.startsWith(prefix))
+          ? { "x-account-id": currentAccount }
+          : {}),
         ...headers,
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),

@@ -30,6 +30,7 @@ import {
 
 import { buildApp } from "../apps/api/src/app.js";
 import { App } from "../apps/web/src/app.js";
+import { AccountsPage } from "../apps/web/src/features/accounts.js";
 import { Budgets } from "../apps/web/src/features/budgets.js";
 import { Configuration } from "../apps/web/src/features/configuration.js";
 import { Connections } from "../apps/web/src/features/connections.js";
@@ -42,15 +43,26 @@ import {
 import { SettingsPage } from "../apps/web/src/features/settings.js";
 import { Transactions } from "../apps/web/src/features/transactions.js";
 import i18n from "../apps/web/src/i18n.js";
+import {
+  AccountProvider,
+  AccountSwitcher,
+} from "../apps/web/src/shared/accounts.js";
 import { ErrorNotice, Retry } from "../apps/web/src/shared/ui.js";
 let backend: Awaited<ReturnType<typeof buildApp>>;
 let sessionCookie = "";
+let accountId = "";
+let accounts: unknown;
 const origin = "http://localhost:8080";
 const clientId = "test-web-client.apps.googleusercontent.com";
 function authenticatedInject(options: InjectOptions) {
   return backend.app.inject({
     ...options,
-    headers: { origin, cookie: sessionCookie, ...options.headers },
+    headers: {
+      origin,
+      cookie: sessionCookie,
+      "x-account-id": accountId,
+      ...options.headers,
+    },
   });
 }
 const server = setupServer(
@@ -141,6 +153,15 @@ beforeEach(async () => {
     payload: { credential: "test" },
   });
   sessionCookie = String(login.headers["set-cookie"]).split(";")[0] ?? "";
+  accounts = JSON.parse(
+    (
+      await backend.app.inject({
+        url: "/api/v1/accounts",
+        headers: { cookie: sessionCookie },
+      })
+    ).body,
+  );
+  accountId = (accounts as { personalAccountId: string }).personalAccountId;
   await i18n.changeLanguage("en");
 });
 afterEach(async () => {
@@ -155,19 +176,20 @@ function page(node: ReactNode, url = "/") {
   return <MemoryRouter initialEntries={[url]}>{node}</MemoryRouter>;
 }
 function show(node: ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+  // The signed-in person's accounts are known before any page renders.
+  client.setQueryData(["accounts"], accounts);
   return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({
-          defaultOptions: {
-            queries: { retry: false },
-            mutations: { retry: false },
-          },
-        })
-      }
-    >
+    <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
-        <AntApp>{node}</AntApp>
+        <AntApp>
+          <AccountProvider>{() => node}</AccountProvider>
+        </AntApp>
       </ConfigProvider>
     </QueryClientProvider>,
   );
@@ -628,6 +650,7 @@ it("shows the connector address and disconnects an approved assistant", async ()
     payload: new URLSearchParams({
       ...Object.fromEntries(query.entries()),
       consent: nonce,
+      account_id: accountId,
       decision: "approve",
       allow_write: "1",
     }).toString(),
@@ -656,4 +679,45 @@ it("shows the connector address and disconnects an approved assistant", async ()
   fireEvent.click(screen.getByRole("button", { name: /Disconnect/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
   await screen.findByText("No assistants connected");
+});
+
+it("creates a household, invites someone, and switches between accounts", async () => {
+  show(
+    page(
+      <>
+        <AccountSwitcher />
+        <AccountsPage />
+      </>,
+      "/accounts",
+    ),
+  );
+  // One account only: no switcher yet.
+  expect(document.getElementById("account-switch-personal")).toBeNull();
+  fireEvent.change(document.getElementById("household-create-name")!, {
+    target: { value: "Casa" },
+  });
+  fireEvent.click(document.getElementById("household-create-submit")!);
+  await waitFor(
+    () => expect(document.getElementById("household-name")).toHaveValue("Casa"),
+    { timeout: 3000 },
+  );
+  // Creating it opens the household, and the switcher appears.
+  await waitFor(() =>
+    expect(document.getElementById("account-switch-household")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    ),
+  );
+  fireEvent.change(document.getElementById("household-invite-email")!, {
+    target: { value: "partner@example.com" },
+  });
+  fireEvent.click(document.getElementById("household-invite-submit")!);
+  expect(await screen.findByText("partner@example.com")).toBeInTheDocument();
+  fireEvent.click(document.getElementById("account-switch-personal")!);
+  await waitFor(() =>
+    expect(document.getElementById("account-switch-personal")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    ),
+  );
 });

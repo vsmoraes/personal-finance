@@ -33,6 +33,7 @@ export function SettingsTabs() {
         ["/categorization-rules", "categorization-rules"],
         ["/scenarios", "scenarios"],
         ["/connections", "connectedApps"],
+        ["/accounts", "accountsTitle"],
       ]}
     />
   );

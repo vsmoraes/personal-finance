@@ -7,7 +7,11 @@ import {
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
-import type { AuthUser } from "../../../packages/database/src/auth.js";
+import type {
+  AuthUser,
+  Directory,
+  Membership,
+} from "../../../packages/database/src/index.js";
 import type {
   OAuthClient,
   OAuthDatabase,
@@ -102,9 +106,12 @@ export function registerOAuth(
   app: FastifyInstance,
   options: {
     database: OAuthDatabase;
+    directory: Directory;
     origin: string;
     secure: boolean;
     user(request: FastifyRequest): AuthUser;
+    /** The account the signed-in web app is working in. */
+    membership(request: FastifyRequest): Membership;
   },
 ) {
   const { database, origin, secure } = options;
@@ -286,6 +293,9 @@ export function registerOAuth(
         ? reply.redirect(checked.redirect)
         : errorPage(reply, checked.error);
     const user = options.user(request);
+    const accounts = await options.directory.accounts(user.id);
+    const accountName = (account: (typeof accounts)[number]) =>
+      account.kind === "personal" ? "Personal" : `${account.name} (household)`;
     const nonce = randomToken();
     const asksWrite = checked.scope.split(" ").includes(scopes.write);
     const redirectOrigin = new URL(checked.redirectUri).origin;
@@ -304,6 +314,16 @@ export function registerOAuth(
         ${hidden("scope", checked.scope)}
         ${hidden("resource", resource)}
         ${hidden("consent", nonce)}
+        <fieldset class="accounts">
+          <legend>Which account can it use?</legend>
+          ${accounts
+            .map(
+              (account, index) =>
+                `<label><input type="radio" name="account_id" value="${escape(account.id)}"${index === 0 ? " checked" : ""} id="oauth-account-${account.kind}"><span>${escape(accountName(account))}</span></label>`,
+            )
+            .join("")}
+          <small>It can only see and change this account. To use another account too, connect again.</small>
+        </fieldset>
         <ul class="scopes">
           <li><span class="check">✓</span><div><strong>Read your finances</strong><small>Transactions, categories, budgets, rules, plans and reports.</small></div></li>
           ${
@@ -363,10 +383,20 @@ export function registerOAuth(
       field(request.body, "allow_write") === "1"
         ? checked.scope
         : normalizeScope(scopes.read);
+    // The chosen account must be one this person belongs to.
+    const membership = await options.directory
+      .membership(options.user(request).id, field(request.body, "account_id"))
+      .catch(() => undefined);
+    if (!membership)
+      return errorPage(
+        reply,
+        "Choose one of your accounts. Start again from your assistant.",
+      );
     const code = randomToken();
     await database.createCode(sha256(code), {
       clientId: checked.client.id,
-      userId: options.user(request).id,
+      userId: membership.userId,
+      accountId: membership.accountId,
       redirectUri: checked.redirectUri,
       codeChallenge: checked.codeChallenge,
       scope,
@@ -450,6 +480,7 @@ export function registerOAuth(
         randomUUID(),
         client.id,
         code.userId,
+        code.accountId,
         code.scope,
       );
       return reply
@@ -484,15 +515,18 @@ export function registerOAuth(
   // Signed-in management of connections, used by Settings › Connected apps.
   app.get("/api/v1/connections", async (request) => ({
     mcpUrl: resource,
-    connections: (await database.listGrants(options.user(request).id)).map(
-      (grant) => ({
-        id: grant.id,
-        clientName: grant.clientName,
-        scopes: grant.scope.split(" "),
-        createdAt: grant.createdAt,
-        lastUsedAt: grant.lastUsedAt,
-      }),
-    ),
+    connections: (
+      await database.listGrants(
+        options.user(request).id,
+        options.membership(request).accountId,
+      )
+    ).map((grant) => ({
+      id: grant.id,
+      clientName: grant.clientName,
+      scopes: grant.scope.split(" "),
+      createdAt: grant.createdAt,
+      lastUsedAt: grant.lastUsedAt,
+    })),
   }));
   app.delete("/api/v1/connections/:id", async (request, reply) => {
     const id = field(request.params, "id");
@@ -545,6 +579,10 @@ ${extraHead}
   .lead { margin:0 0 4px; font-size:15px; }
   .muted { color:var(--muted); margin:0 0 16px; }
   .small { font-size:12.5px; margin:16px 0 0; }
+  .accounts { border:0; margin:0 0 20px; padding:0; }
+  .accounts legend { font-weight:600; margin-bottom:8px; }
+  .accounts label { display:flex; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+  .accounts small { display:block; color:var(--muted); margin-top:8px; }
   .scopes { list-style:none; margin:0 0 20px; padding:0; border-top:1px solid var(--line); }
   .scopes li { padding:12px 0; border-bottom:1px solid var(--line); }
   .scopes li, .scopes label { display:flex; gap:12px; align-items:flex-start; }

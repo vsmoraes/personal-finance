@@ -1,6 +1,4 @@
-import type { Client } from "@libsql/client";
-
-import type { Store } from "./index.js";
+import type { Engine } from "./sql.js";
 
 /** A client registered by an assistant such as Claude or ChatGPT (RFC 7591). */
 export type OAuthClient = {
@@ -14,18 +12,21 @@ export type OAuthClient = {
 export type OAuthCode = {
   clientId: string;
   userId: string;
+  /** The account the person chose on the consent screen. */
+  accountId: string;
   redirectUri: string;
   codeChallenge: string;
   scope: string;
   resource: string;
   expiresAt: string;
 };
-/** One person's approval of one client: the unit shown and revoked in Settings. */
+/** One person's approval of one client for one account: shown and revoked in Settings. */
 export type OAuthGrant = {
   id: string;
   clientId: string;
   clientName: string;
   userId: string;
+  accountId: string;
   scope: string;
   createdAt: string;
   lastUsedAt: string;
@@ -41,6 +42,7 @@ export type OAuthDatabase = {
     id: string,
     clientId: string,
     userId: string,
+    accountId: string,
     scope: string,
   ): Promise<string>;
   createToken(
@@ -57,33 +59,30 @@ export type OAuthDatabase = {
   ): Promise<(OAuthGrant & { scope: string }) | undefined>;
   deleteToken(tokenHash: string): Promise<void>;
   touchGrant(grantId: string): Promise<void>;
-  listGrants(userId: string): Promise<OAuthGrant[]>;
+  listGrants(userId: string, accountId: string): Promise<OAuthGrant[]>;
   /** Deletes the grant and every token issued under it. */
   deleteGrant(id: string, userId: string): Promise<boolean>;
 };
 
 type Row = Record<string, unknown>;
-type Executor = {
-  run(sql: string, args: (string | null)[]): Promise<number>;
-  all(sql: string, args: (string | null)[]): Promise<Row[]>;
-};
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const now = () => new Date().toISOString();
 const grantColumns =
-  "oauth_grants.id, oauth_grants.client_id, oauth_clients.name AS client_name, oauth_grants.user_id, oauth_grants.scope, oauth_grants.created_at, oauth_grants.last_used_at";
+  "oauth_grants.id, oauth_grants.client_id, oauth_clients.name AS client_name, oauth_grants.user_id, oauth_grants.account_id, oauth_grants.scope, oauth_grants.created_at, oauth_grants.last_used_at";
 const toGrant = (row: Row): OAuthGrant => ({
   id: text(row["id"]),
   clientId: text(row["client_id"]),
   clientName: text(row["client_name"]),
   userId: text(row["user_id"]),
+  accountId: text(row["account_id"]),
   scope: text(row["scope"]),
   createdAt: text(row["created_at"]),
   lastUsedAt: text(row["last_used_at"]),
 });
 
 /** One implementation over a minimal SQL executor, shared by SQLite and Turso. */
-function oauthDatabase(db: Executor): OAuthDatabase {
+export function createOAuthStore(db: Engine): OAuthDatabase {
   return {
     async createClient(client) {
       await db.run(
@@ -123,11 +122,12 @@ function oauthDatabase(db: Executor): OAuthDatabase {
     },
     async createCode(codeHash, code) {
       await db.run(
-        "INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO oauth_codes (code_hash, client_id, user_id, account_id, redirect_uri, code_challenge, scope, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
           codeHash,
           code.clientId,
           code.userId,
+          code.accountId,
           code.redirectUri,
           code.codeChallenge,
           code.scope,
@@ -138,7 +138,7 @@ function oauthDatabase(db: Executor): OAuthDatabase {
     },
     async takeCode(codeHash) {
       const [row] = await db.all(
-        "SELECT client_id, user_id, redirect_uri, code_challenge, scope, resource, expires_at FROM oauth_codes WHERE code_hash = ?",
+        "SELECT client_id, user_id, account_id, redirect_uri, code_challenge, scope, resource, expires_at FROM oauth_codes WHERE code_hash = ?",
         [codeHash],
       );
       if (!row) return undefined;
@@ -151,6 +151,7 @@ function oauthDatabase(db: Executor): OAuthDatabase {
       const code: OAuthCode = {
         clientId: text(row["client_id"]),
         userId: text(row["user_id"]),
+        accountId: text(row["account_id"]),
         redirectUri: text(row["redirect_uri"]),
         codeChallenge: text(row["code_challenge"]),
         scope: text(row["scope"]),
@@ -159,14 +160,14 @@ function oauthDatabase(db: Executor): OAuthDatabase {
       };
       return code.expiresAt > now() ? code : undefined;
     },
-    async upsertGrant(id, clientId, userId, scope) {
+    async upsertGrant(id, clientId, userId, accountId, scope) {
       await db.run(
-        "INSERT INTO oauth_grants (id, client_id, user_id, scope, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, NULL) ON CONFLICT(client_id, user_id) DO UPDATE SET scope = excluded.scope",
-        [id, clientId, userId, scope, now()],
+        "INSERT INTO oauth_grants (id, client_id, user_id, account_id, scope, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, NULL) ON CONFLICT(client_id, user_id, account_id) DO UPDATE SET scope = excluded.scope",
+        [id, clientId, userId, accountId, scope, now()],
       );
       const [row] = await db.all(
-        "SELECT id FROM oauth_grants WHERE client_id = ? AND user_id = ?",
-        [clientId, userId],
+        "SELECT id FROM oauth_grants WHERE client_id = ? AND user_id = ? AND account_id = ?",
+        [clientId, userId, accountId],
       );
       return text(row?.["id"]);
     },
@@ -196,10 +197,10 @@ function oauthDatabase(db: Executor): OAuthDatabase {
         grantId,
       ]);
     },
-    async listGrants(userId) {
+    async listGrants(userId, accountId) {
       const rows = await db.all(
-        `SELECT ${grantColumns} FROM oauth_grants JOIN oauth_clients ON oauth_clients.id = oauth_grants.client_id WHERE oauth_grants.user_id = ? ORDER BY oauth_grants.created_at DESC`,
-        [userId],
+        `SELECT ${grantColumns} FROM oauth_grants JOIN oauth_clients ON oauth_clients.id = oauth_grants.client_id WHERE oauth_grants.user_id = ? AND oauth_grants.account_id = ? ORDER BY oauth_grants.created_at DESC`,
+        [userId, accountId],
       );
       return rows.map(toGrant);
     },
@@ -214,20 +215,4 @@ function oauthDatabase(db: Executor): OAuthDatabase {
       return true;
     },
   };
-}
-
-export function sqliteOAuth(store: Store): OAuthDatabase {
-  const db = store.sqlite;
-  return oauthDatabase({
-    run: (sql, args) => Promise.resolve(db.prepare(sql).run(...args).changes),
-    all: (sql, args) => Promise.resolve(db.prepare(sql).all(...args) as Row[]),
-  });
-}
-
-export function tursoOAuth(client: Client): OAuthDatabase {
-  return oauthDatabase({
-    run: async (sql, args) =>
-      (await client.execute({ sql, args })).rowsAffected,
-    all: async (sql, args) => (await client.execute({ sql, args })).rows,
-  });
 }

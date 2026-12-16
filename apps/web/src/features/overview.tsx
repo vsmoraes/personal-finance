@@ -37,6 +37,7 @@ import {
   PageTitle,
   Ring,
 } from "../shared/ui.tsx";
+import { InviteBanner } from "./accounts.tsx";
 import { EntryDrawer } from "./entry-drawer.tsx";
 import { TransactionFeed } from "./transaction-feed.tsx";
 
@@ -108,6 +109,7 @@ export function Overview() {
           />
         }
       />
+      <InviteBanner />
       {report.isPending ? (
         <Loading />
       ) : report.error ? (

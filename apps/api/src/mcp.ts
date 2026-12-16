@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { FinanceUseCases } from "../../../packages/application/src/finance-use-cases.js";
 import * as p from "../../../packages/contracts/src/finance/v1/finance_pb.js";
 import { parseDate } from "../../../packages/domain/src/finance.js";
+import { DomainError } from "../../../packages/domain/src/money.js";
 import { money, parseAmount } from "../../../packages/domain/src/money.js";
 import { registerBudgetTools } from "./mcp/budgets.js";
 import { registerCategoryTools } from "./mcp/categories.js";
@@ -49,7 +50,7 @@ export function registerMcp(
   options: {
     verify(header: string | undefined): Promise<TokenIdentity | undefined>;
     resourceMetadataUrl: string;
-    finance(userId: string): FinanceUseCases;
+    finance(identity: TokenIdentity): Promise<FinanceUseCases>;
   },
 ) {
   const challenge = (error?: string) =>
@@ -82,11 +83,18 @@ export function registerMcp(
         .code(401)
         .header("www-authenticate", challenge("invalid_token"))
         .send({ error: "invalid_token" });
-    const server = financeServer(
-      options.finance(identity.user.id),
-      identity.scopes,
-      request.log,
-    );
+    let finance: FinanceUseCases;
+    try {
+      finance = await options.finance(identity);
+    } catch (error) {
+      if (!(error instanceof DomainError && error.status === 404)) throw error;
+      // The person left the household or the account was deleted.
+      return reply
+        .code(401)
+        .header("www-authenticate", challenge("invalid_token"))
+        .send({ error: "invalid_token" });
+    }
+    const server = financeServer(finance, identity.scopes, request.log);
     // No session ID generator: stateless mode, one request per transport.
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,

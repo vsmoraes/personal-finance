@@ -14,9 +14,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "../apps/api/src/app.js";
 import * as p from "../packages/contracts/src/finance/v1/finance_pb.js";
+import { engineOf } from "../packages/database/src/testing.js";
+const sqliteOf = (built: Awaited<ReturnType<typeof buildApp>>) => {
+  const engine = engineOf(built.database);
+  if (!("sqlite" in engine)) throw new Error("SQLite engine expected");
+  return engine.sqlite as import("better-sqlite3").Database;
+};
 let context: Awaited<ReturnType<typeof buildApp>>;
 let directory: string;
 let sessionCookie = "";
+let accountId = "";
 const origin = "http://localhost:8080";
 const clientId = "test-web-client.apps.googleusercontent.com";
 const builtin = (slug: string) => slug;
@@ -24,7 +31,12 @@ async function inject(options: string | InjectOptions) {
   const input = typeof options === "string" ? { url: options } : options;
   return context.app.inject({
     ...input,
-    headers: { origin, cookie: sessionCookie, ...input.headers },
+    headers: {
+      origin,
+      cookie: sessionCookie,
+      "x-account-id": accountId,
+      ...input.headers,
+    },
   });
 }
 beforeEach(async () => {
@@ -57,6 +69,12 @@ beforeEach(async () => {
   });
   expect(login.statusCode, login.body).toBe(200);
   sessionCookie = String(login.headers["set-cookie"]).split(";")[0] ?? "";
+  const accounts = await context.app.inject({
+    url: "/api/v1/accounts",
+    headers: { cookie: sessionCookie },
+  });
+  accountId = (JSON.parse(accounts.body) as { personalAccountId: string })
+    .personalAccountId;
 });
 afterEach(async () => {
   await context.app.close();
@@ -106,12 +124,10 @@ async function updateCategory(id: string, overrides: JsonObject) {
 }
 describe("HTTP contracts and SQLite persistence", () => {
   it("initializes seeds, migrates once and survives reopen", async () => {
-    expect(context.store.sqlite.pragma("journal_mode", { simple: true })).toBe(
+    expect(sqliteOf(context).pragma("journal_mode", { simple: true })).toBe(
       "wal",
     );
-    expect(context.store.sqlite.pragma("foreign_keys", { simple: true })).toBe(
-      1,
-    );
+    expect(sqliteOf(context).pragma("foreign_keys", { simple: true })).toBe(1);
     expect(
       fromJson(p.FinanceResponseSchema, (await get("categories")).json())
         .categories,
@@ -174,9 +190,7 @@ describe("HTTP contracts and SQLite persistence", () => {
       ).statusCode,
     ).toBe(204);
     expect(
-      context.store.sqlite
-        .prepare("SELECT count(*) AS n FROM audit_events")
-        .get(),
+      sqliteOf(context).prepare("SELECT count(*) AS n FROM audit_events").get(),
     ).toMatchObject({ n: 3 });
   });
   it("enforces idempotent creation", async () => {
@@ -651,7 +665,7 @@ describe("atomic CSV import", () => {
 it("returns a retryable error when SQLite is locked by another writer", async () => {
   const { default: Database } = await import("better-sqlite3");
   const writer = new Database(join(directory, "test.db"));
-  context.store.sqlite.pragma("busy_timeout = 1");
+  sqliteOf(context).pragma("busy_timeout = 1");
   writer.exec("BEGIN IMMEDIATE");
   try {
     const response = await post("transactions", transaction());

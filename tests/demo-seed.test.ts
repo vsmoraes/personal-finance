@@ -6,14 +6,19 @@ import { expect, it } from "vitest";
 import { csvAdapter } from "../apps/api/src/adapters/import/csv.js";
 import { FinanceApplication } from "../packages/application/src/finance-application.js";
 import { ReportRequestSchema } from "../packages/contracts/src/finance/v1/finance_pb.js";
-import { createSqliteAdapter } from "../packages/database/src/adapter.js";
 import { openDatabase } from "../packages/database/src/index.js";
 import { DEMO_CUTOFF, seedDemo } from "../scripts/demo/seed.js";
 
 it("seeds realistic history, keeps settings, reconciles reports and is repeatable", async () => {
-  const connection = openDatabase(":memory:");
+  const connection = await openDatabase({ driver: "sqlite", url: ":memory:" });
   try {
-    const store = createSqliteAdapter(connection);
+    const person = await connection.directory.findOrCreateUser({ sub: "demo" });
+    const store = connection.account(
+      await connection.directory.membership(
+        person.id,
+        await connection.directory.personalAccountId(person.id),
+      ),
+    );
     const finance = new FinanceApplication(
       store,
       {
@@ -66,6 +71,6 @@ it("seeds realistic history, keeps settings, reconciles reports and is repeatabl
     expect(await finance.list("transactions")).toEqual(transactions);
     expect(await finance.settings()).toEqual(settings);
   } finally {
-    connection.sqlite.close();
+    connection.close();
   }
 });

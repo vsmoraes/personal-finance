@@ -13,7 +13,6 @@ import {
   ReportRequestSchema,
   ReportResponseSchema,
 } from "../packages/contracts/src/finance/v1/finance_pb.js";
-import { createSqliteAdapter } from "../packages/database/src/adapter.js";
 import { openDatabase } from "../packages/database/src/index.js";
 import { DEMO_MARKER, seedDemo } from "./demo/seed.js";
 
@@ -25,20 +24,39 @@ let backup: string | undefined;
 if (existsSync(filename)) {
   const existing = new Database(filename, { readonly: true });
   try {
-    const completed = existing
-      .prepare("SELECT id FROM idempotency_keys WHERE id = ?")
-      .get(DEMO_MARKER);
-    if (!completed) {
-      backup = `${filename}.before-demo-${new Date().toISOString().replaceAll(":", "-")}.bak`;
-      await existing.backup(backup);
-    }
+    backup = `${filename}.before-demo-${new Date().toISOString().replaceAll(":", "-")}.bak`;
+    await existing.backup(backup);
   } finally {
     existing.close();
   }
 }
-const connection = openDatabase(filename);
+const connection = await openDatabase({
+  driver: "sqlite",
+  url: `file:${filename}`,
+});
 try {
-  const store = createSqliteAdapter(connection);
+  // Demo data goes into one person's personal account: DEMO_EMAIL's, or the
+  // most recent person to sign in.
+  const email = process.env["DEMO_EMAIL"]?.trim().toLowerCase();
+  const raw = new Database(filename, { readonly: true });
+  const person = raw
+    .prepare(
+      email
+        ? "SELECT id FROM users WHERE email = ?"
+        : "SELECT id FROM users WHERE id <> 'system' ORDER BY created_at DESC LIMIT 1",
+    )
+    .get(...(email ? [email] : [])) as { id: string } | undefined;
+  raw.close();
+  if (!person)
+    throw new Error(
+      "Sign in to the app once first; demo data is added to your personal account.",
+    );
+  const store = connection.account(
+    await connection.directory.membership(
+      person.id,
+      await connection.directory.personalAccountId(person.id),
+    ),
+  );
   const finance = new FinanceApplication(
     store,
     {
@@ -89,5 +107,5 @@ try {
     ) + "\n",
   );
 } finally {
-  connection.sqlite.close();
+  connection.close();
 }

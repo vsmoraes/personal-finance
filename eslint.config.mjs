@@ -63,7 +63,6 @@ export default ts.config(
             "**/database/**",
             "**/application/**",
             "fastify",
-            "drizzle-orm",
             "node:*",
           ],
         },
@@ -76,13 +75,7 @@ export default ts.config(
       "no-restricted-imports": [
         "error",
         {
-          patterns: [
-            "**/database/**",
-            "**/apps/**",
-            "fastify",
-            "drizzle-orm",
-            "node:*",
-          ],
+          patterns: ["**/database/**", "**/apps/**", "fastify", "node:*"],
         },
       ],
     },
@@ -106,5 +99,34 @@ export default ts.config(
   {
     files: ["apps/web/vite.config.ts"],
     rules: { "no-restricted-imports": "off" },
+  },
+  {
+    // The server reaches data only through the database package's entry
+    // point: an account connection needs a membership, and the drivers and
+    // raw SQL connection stay inside the package.
+    files: ["apps/api/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            { name: "better-sqlite3", message: "Use openDatabase()." },
+            { name: "@libsql/client", message: "Use openDatabase()." },
+          ],
+          patterns: [
+            {
+              group: [
+                "**/database/src/sql*",
+                "**/database/src/account*",
+                "**/database/src/directory*",
+                "**/database/src/testing*",
+              ],
+              message:
+                "Import from packages/database/src/index.js; finance data needs a membership.",
+            },
+          ],
+        },
+      ],
+    },
   },
 );

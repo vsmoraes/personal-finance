@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import { AccountBadge } from "../../shared/account-context.tsx";
 import { ConfigProvider, Drawer, Grid } from "../../shared/design-system.tsx";
 import { EntityForm } from "../entity-form.tsx";
 import { TransactionForm } from "../transaction-form.tsx";
@@ -20,10 +21,17 @@ export function EntryDrawer({
 }) {
   const { t } = useTranslation();
   const wide = Grid.useBreakpoint().md ?? true;
-  const title =
+  const heading =
     draft?.resource === "transactions"
       ? t(draft.entity ? "editTransaction" : "newTransaction")
       : t(`${draft?.entity ? "editEntity" : "newEntity"}.${draft?.resource}`);
+  // Name the account, so a household entry never lands in the personal one.
+  const title = (
+    <span className="finance-sheet-title">
+      <AccountBadge />
+      <span>{heading}</span>
+    </span>
+  );
   return (
     <Drawer
       open={Boolean(draft)}
