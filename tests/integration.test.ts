@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  create,
   fromJson,
   type JsonObject,
   toJson,
@@ -171,15 +172,7 @@ describe("HTTP contracts and SQLite persistence", () => {
         })
       ).statusCode,
     ).toBe(409);
-    expect(
-      (
-        await inject({
-          method: "DELETE",
-          url: `/api/v1/transactions/${tx.id}`,
-          headers: { "if-match": "1" },
-        })
-      ).statusCode,
-    ).toBe(409);
+    // A ledger: nothing is deleted, and what happened cannot change.
     expect(
       (
         await inject({
@@ -188,10 +181,33 @@ describe("HTTP contracts and SQLite persistence", () => {
           headers: { "if-match": "2" },
         })
       ).statusCode,
-    ).toBe(204);
+    ).toBe(404);
+    const edited = fromJson(p.TransactionSchema, updated.json());
+    for (const change of [
+      {
+        amount: create(p.MoneySchema, { minorUnits: 5n, currencyCode: "EUR" }),
+      },
+      { counterparty: "someone else" },
+      { date: create(p.DateSchema, { year: 2020, month: 1, day: 1 }) },
+      { type: p.TransactionType.INCOME },
+    ]) {
+      const refused = await inject({
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        url: `/api/v1/transactions/${tx.id}`,
+        payload: JSON.stringify(
+          toJson(
+            p.TransactionSchema,
+            create(p.TransactionSchema, { ...edited, ...change }),
+          ),
+        ),
+      });
+      expect(refused.statusCode, Object.keys(change).join()).toBe(400);
+      expect(refused.json()).toMatchObject({ code: "TRANSACTION_PERMANENT" });
+    }
     expect(
       sqliteOf(context).prepare("SELECT count(*) AS n FROM audit_events").get(),
-    ).toMatchObject({ n: 3 });
+    ).toMatchObject({ n: 2 });
   });
   it("enforces idempotent creation", async () => {
     const key = randomUUID();
@@ -553,37 +569,100 @@ describe("HTTP contracts and SQLite persistence", () => {
     });
   });
 
-  it("deletes many transactions at once, or none when one changed", async () => {
+  it("reverses transactions with negative entries, never deleting them", async () => {
     const rows = [
       await makeTransaction(),
       await makeTransaction(),
       await makeTransaction(),
     ];
-    const stale = await post("transactions/bulk-delete", {
+    const stale = await post("transactions/reverse", {
       transactions: [
         { id: rows[0]?.id ?? "", version: rows[0]?.version ?? 0 },
         { id: rows[1]?.id ?? "", version: 99 },
       ],
     });
     expect(stale.statusCode).toBe(409);
-    expect(
-      fromJson(p.FinanceResponseSchema, (await get("transactions")).json())
-        .transactions,
-    ).toHaveLength(3);
-    const done = await post("transactions/bulk-delete", {
+    const done = await post("transactions/reverse", {
       transactions: rows.slice(0, 2).map((row) => ({
         id: row.id,
         version: row.version,
       })),
+      note: "Entered twice",
     });
-    expect(done.statusCode, done.body).toBe(200);
-    expect(done.json()).toEqual({ deleted: 2 });
+    expect(done.statusCode, done.body).toBe(201);
+    const reversals = fromJson(
+      p.FinanceResponseSchema,
+      done.json(),
+    ).transactions;
     expect(
-      fromJson(
-        p.FinanceResponseSchema,
-        (await get("transactions")).json(),
-      ).transactions.map((t) => t.id),
-    ).toEqual([rows[2]?.id]);
+      reversals.map((r) => [
+        r.reversesTransactionId,
+        r.amount?.minorUnits,
+        r.note,
+      ]),
+    ).toEqual([
+      [rows[0]?.id, -12345n, "Entered twice"],
+      [rows[1]?.id, -12345n, "Entered twice"],
+    ]);
+    const all = fromJson(
+      p.FinanceResponseSchema,
+      (await get("transactions")).json(),
+    );
+    expect(all.transactions).toHaveLength(5);
+    expect(
+      all.transactions.find((t) => t.id === rows[0]?.id)
+        ?.reversedByTransactionId,
+    ).toBe(reversals[0]?.id);
+    // The pair adds up to nothing: only the third transaction still counts.
+    expect(all.totals[0]?.expenses).toBe(12345n);
+    const again = await post("transactions/reverse", {
+      transactions: [
+        { id: rows[0]?.id ?? "", version: (rows[0]?.version ?? 0) + 1 },
+      ],
+    });
+    expect(again.json()).toMatchObject({ code: "ALREADY_REVERSED" });
+    const ofReversal = await post("transactions/reverse", {
+      transactions: [{ id: reversals[0]?.id ?? "", version: 1 }],
+    });
+    expect(ofReversal.json()).toMatchObject({ code: "IS_REVERSAL" });
+    // Changing the category of one side moves its partner too.
+    const original = all.transactions.find((t) => t.id === rows[0]?.id);
+    if (!original) throw new Error("The original transaction is missing.");
+    const moved = await inject({
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      url: `/api/v1/transactions/${rows[0]?.id}`,
+      payload: JSON.stringify(
+        toJson(
+          p.TransactionSchema,
+          create(p.TransactionSchema, {
+            ...original,
+            categoryId: builtin("dining"),
+          }),
+        ),
+      ),
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    const partner = fromJson(
+      p.TransactionSchema,
+      (await get(`transactions/${reversals[0]?.id}`)).json(),
+    );
+    expect(partner.categoryId).toBe(builtin("dining"));
+    // People and tools can never enter a negative amount themselves.
+    const negative = await post(
+      "transactions",
+      { ...transaction(), amount: { minorUnits: "-500", currencyCode: "EUR" } },
+      { "idempotency-key": randomUUID() },
+    );
+    expect(negative.json()).toMatchObject({ code: "INVALID_AMOUNT" });
+    const forged = await post(
+      "transactions",
+      { ...transaction(), reversesTransactionId: rows[2]?.id ?? "" },
+      { "idempotency-key": randomUUID() },
+    );
+    expect(
+      fromJson(p.TransactionSchema, forged.json()).reversesTransactionId,
+    ).toBe("");
   });
 
   it("forecasts with a what-if, the year without it, and every what-if's effect", async () => {
@@ -731,21 +810,66 @@ describe("HTTP contracts and SQLite persistence", () => {
     const json = await get("export?format=json");
     expect(json.body).toContain('"minorUnits":"12345"');
   });
-  it.each(["en", "es", "pt-BR"])("persists language %s", async (language) => {
-    const settings = fromJson(p.SettingsSchema, (await get("settings")).json());
-    const result = await inject({
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      url: "/api/v1/settings",
-      payload: JSON.stringify(
-        toJson(p.SettingsSchema, { ...settings, language }),
-      ),
-    });
-    expect(result.statusCode).toBe(200);
-    expect(
-      fromJson(p.SettingsSchema, (await get("settings")).json()).language,
-    ).toBe(language);
-  });
+  it.each(["en", "es", "pt-BR"])(
+    "keeps language %s, theme and date format as personal preferences",
+    async (language) => {
+      const saved = await inject({
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        url: "/api/v1/preferences",
+        payload: JSON.stringify({
+          language,
+          theme: "dark",
+          dateFormat: "dd/MM/yyyy",
+        }),
+      });
+      expect(saved.statusCode, saved.body).toBe(200);
+      expect((await get("preferences")).json()).toEqual({
+        language,
+        theme: "dark",
+        dateFormat: "dd/MM/yyyy",
+      });
+      expect(
+        fromJson(p.SettingsSchema, (await get("settings")).json()).language,
+      ).toBe(language);
+      // Saving the account's settings never changes the person's language.
+      const settings = fromJson(
+        p.SettingsSchema,
+        (await get("settings")).json(),
+      );
+      const other = language === "es" ? "en" : "es";
+      const account = await inject({
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        url: "/api/v1/settings",
+        payload: JSON.stringify(
+          toJson(p.SettingsSchema, {
+            ...settings,
+            language: other,
+            locale: "pt-br",
+          }),
+        ),
+      });
+      expect(account.statusCode, account.body).toBe(200);
+      expect(account.json()).toMatchObject({ language, locale: "pt-BR" });
+      expect((await get("preferences")).json()).toMatchObject({ language });
+      for (const bad of [
+        { theme: "purple" },
+        { dateFormat: "yy" },
+        { language: "fr" },
+      ])
+        expect(
+          (
+            await inject({
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              url: "/api/v1/preferences",
+              payload: JSON.stringify(bad),
+            })
+          ).statusCode,
+        ).toBe(400);
+    },
+  );
 });
 describe("atomic CSV import", () => {
   const csv = (content: string, extra: JsonObject = {}): JsonObject => ({

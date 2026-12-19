@@ -1,5 +1,7 @@
+import { create, fromJson, type JsonValue, toJson } from "@bufbuild/protobuf";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
+import * as p from "../../../packages/contracts/src/finance/v1/finance_pb.js";
 import type {
   AuthUser,
   Directory,
@@ -14,6 +16,7 @@ const accountFree = [
   "/api/v1/households",
   "/api/v1/invites/",
   "/api/v1/profile",
+  "/api/v1/preferences",
 ];
 export const accountHeader = "x-account-id";
 
@@ -124,6 +127,45 @@ export function registerAccounts(
   app.post("/api/v1/invites/:id/decline", async (request, reply) => {
     await directory.declineInvite(user(request), param(request, "id"));
     return reply.code(204).send();
+  });
+  // A person's own language, appearance and date format, the same in every
+  // account they open.
+  const preferences = (person: AuthUser) =>
+    toJson(
+      p.UserPreferencesSchema,
+      create(p.UserPreferencesSchema, {
+        language: person.language,
+        theme: person.theme || "system",
+        dateFormat: person.dateFormat,
+      }),
+    );
+  app.get("/api/v1/preferences", async (request) => preferences(user(request)));
+  app.patch("/api/v1/preferences", async (request) => {
+    const person = user(request);
+    let input: p.UserPreferences;
+    try {
+      input = fromJson(p.UserPreferencesSchema, request.body as JsonValue, {
+        ignoreUnknownFields: true,
+      });
+    } catch {
+      throw new DomainError("INVALID_INPUT", 400);
+    }
+    const next = {
+      // Someone who never chose a language reads English until they do.
+      language: input.language || person.language || "en",
+      theme: input.theme || person.theme || "system",
+      dateFormat: input.dateFormat,
+    };
+    if (
+      !["en", "es", "pt-BR"].includes(next.language) ||
+      !["system", "light", "dark"].includes(next.theme) ||
+      !["", "dd/MM/yyyy", "MM/dd/yyyy", "yyyy-MM-dd", "d MMM yyyy"].includes(
+        next.dateFormat,
+      )
+    )
+      throw new DomainError("INVALID_INPUT", 400);
+    await directory.setPreferences(person.id, next);
+    return preferences({ ...person, ...next });
   });
   app.delete("/api/v1/profile", async (request, reply) => {
     await directory.deleteUser(user(request).id);

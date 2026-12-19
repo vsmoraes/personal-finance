@@ -19,6 +19,7 @@ import { type ReactNode, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 
+import { TransactionDetail } from "../apps/web/src/features/transaction-detail.js";
 import { TransactionSheet } from "../apps/web/src/features/transaction-sheet.js";
 import {
   AccountContext,
@@ -68,6 +69,9 @@ import {
 
 const posted: unknown[] = [];
 const server = setupServer(
+  http.get("/api/v1/preferences", () =>
+    HttpResponse.json({ language: "en", theme: "system" }),
+  ),
   http.get("/api/v1/settings", () =>
     HttpResponse.json(
       toJson(
@@ -189,7 +193,7 @@ function Providers({ children }: { children: ReactNode }) {
   );
 }
 
-it("adds a transaction from the sheet: amount first, category chips, then a check mark", async () => {
+it("adds a transaction from the sheet: amount first, one category list, then a check mark", async () => {
   const onClose = vi.fn();
   render(
     <Providers>
@@ -202,9 +206,20 @@ it("adds a transaction from the sheet: amount first, category chips, then a chec
   const amount = screen.getByLabelText("Amount");
   await waitFor(() => expect(amount).toHaveFocus());
   fireEvent.change(amount, { target: { value: "45,90" } });
-  const chip = await screen.findByRole("button", { name: /Dining/ });
-  fireEvent.click(chip);
-  expect(chip).toHaveAttribute("aria-pressed", "true");
+  // No category is guessed, so the check mark waits for one.
+  expect(save).toBeDisabled();
+  const category = screen.getByLabelText<HTMLSelectElement>("Category");
+  await waitFor(() => expect(category.options.length).toBeGreaterThan(1));
+  // Only expense categories, since Expense is chosen above.
+  expect([...category.options].map((o) => o.textContent)).not.toContain(
+    "Salary",
+  );
+  fireEvent.change(category, { target: { value: "dining" } });
+  // A negative amount is never accepted from a person.
+  fireEvent.change(amount, { target: { value: "-45,90" } });
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(save).toBeDisabled();
+  fireEvent.change(amount, { target: { value: "45,90" } });
   await waitFor(() => expect(save).toBeEnabled());
   fireEvent.click(save);
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
@@ -265,10 +280,18 @@ it("reads amounts the way people type them, in either decimal style", () => {
 });
 
 it("shows a hero amount with a small currency symbol, shrinking to fit", () => {
-  const { rerender } = render(<HeroAmount value={240050n} currency="EUR" />);
+  const { rerender } = render(
+    <Providers>
+      <HeroAmount value={240050n} currency="EUR" />
+    </Providers>,
+  );
   expect(screen.getByText("€")).toHaveClass("currency");
   expect(screen.getByText("2,400.50")).toBeVisible();
-  rerender(<HeroAmount value={-123456789012n} currency="EUR" />);
+  rerender(
+    <Providers>
+      <HeroAmount value={-123456789012n} currency="EUR" />
+    </Providers>,
+  );
   const value = screen.getByText("−1,234,567,890.12");
   const size = Number.parseInt(
     value.parentElement?.style.getPropertyValue("--hero-size") ?? "0",
@@ -343,19 +366,20 @@ it("gives every built-in category its own symbol and a palette colour", () => {
   const seeded = create(p.CategorySchema, {
     slug: "groceries",
     builtin: true,
-    icon: "●",
-    color: "#3959A8",
+    icon: "unknown",
+    color: "",
     type: p.TransactionType.EXPENSE,
   });
-  expect(categoryAppearance(seeded)).toEqual({ icon: "cart", color: "orange" });
-  // Icons from the previous icon set still show their matching symbol.
-  const legacy = create(p.CategorySchema, {
+  // A symbol the app doesn't know falls back to the category's own.
+  expect(categoryAppearance(seeded).icon).toBe("cart");
+  const custom = create(p.CategorySchema, {
     slug: "custom-1",
-    icon: "GiftOutlined",
+    icon: "gift",
     color: "#123456",
     type: p.TransactionType.EXPENSE,
   });
-  expect(categoryAppearance(legacy)).toEqual({ icon: "gift", color: "indigo" });
+  // Any stored colour is shown as the nearest palette colour.
+  expect(categoryAppearance(custom)).toEqual({ icon: "gift", color: "indigo" });
   expect(categoryAppearance(undefined)).toEqual({ icon: "tag", color: "gray" });
   expect(nearestCategoryColor("#FF8D28")).toBe("orange");
   expect(nearestCategoryColor("not a colour")).toBe("gray");
@@ -595,4 +619,78 @@ it("draws the three charts as labelled images, whatever the amounts", () => {
   // Very large amounts scale the axis rather than breaking the drawing.
   for (const rect of bars.querySelectorAll("rect"))
     expect(Number(rect.getAttribute("height"))).toBeLessThanOrEqual(150);
+});
+
+it("shows a saved transaction as a ledger entry: classification changes, the rest is permanent", async () => {
+  const reversed: unknown[] = [];
+  const patched: unknown[] = [];
+  server.use(
+    http.post("/api/v1/transactions/reverse", async ({ request: req }) => {
+      reversed.push(await req.json());
+      return HttpResponse.json({ transactions: [] }, { status: 201 });
+    }),
+    http.patch("/api/v1/transactions/t1", async ({ request: req }) => {
+      const body = await req.json();
+      patched.push(body);
+      return HttpResponse.json(body);
+    }),
+    http.get("/api/v1/preferences", () =>
+      HttpResponse.json({
+        language: "en",
+        theme: "system",
+        dateFormat: "dd/MM/yyyy",
+      }),
+    ),
+  );
+  const transaction = create(p.TransactionSchema, {
+    id: "t1",
+    version: 3,
+    date: { year: 2026, month: 3, day: 14 },
+    type: p.TransactionType.EXPENSE,
+    categoryId: "groceries",
+    amount: { minorUnits: 4590n, currencyCode: "EUR" },
+    counterparty: "Corner shop",
+    includeInBudget: true,
+    creatorDisplayName: "Ana",
+  });
+  const onClose = vi.fn();
+  render(
+    <Providers>
+      <TransactionDetail
+        transaction={transaction}
+        onClose={onClose}
+        onOpen={vi.fn()}
+      />
+    </Providers>,
+  );
+  const dialog = screen.getByRole("dialog", { name: "Transaction" });
+  // What happened is shown, not editable.
+  expect(within(dialog).getByText("Corner shop")).toBeVisible();
+  expect(within(dialog).queryByLabelText("Amount")).toBeNull();
+  expect(await within(dialog).findByText(/14\/03\/2026/)).toBeVisible();
+  const save = within(dialog).getByRole("button", { name: "Save" });
+  expect(save).toBeDisabled();
+  const category = within(dialog).getByLabelText<HTMLSelectElement>("Category");
+  await waitFor(() => expect(category.options.length).toBe(2));
+  fireEvent.change(category, { target: { value: "dining" } });
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(patched[0]).toMatchObject({
+    id: "t1",
+    categoryId: "dining",
+    amount: { minorUnits: "4590", currencyCode: "EUR" },
+    counterparty: "Corner shop",
+  });
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Reverse Transaction" }),
+  );
+  const alert = await screen.findByRole("alertdialog", {
+    name: "Reverse Transaction?",
+  });
+  expect(alert).toHaveTextContent("A new entry of -€45.90 on 14/03/2026");
+  fireEvent.click(within(alert).getByRole("button", { name: "Reverse" }));
+  await waitFor(() =>
+    expect(reversed).toEqual([{ transactions: [{ id: "t1", version: 3 }] }]),
+  );
 });

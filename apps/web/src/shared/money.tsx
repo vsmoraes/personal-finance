@@ -5,12 +5,21 @@ import {
   formatMoney,
   parseAmount,
 } from "../../../../packages/domain/src/money.ts";
+import { useSettings } from "./api.ts";
 
-/** Format minor units in the active app language. */
-export function useMoney(currency: string) {
+/**
+ * How this account writes numbers: its own locale when one is set in the
+ * account settings, otherwise the person's language.
+ */
+export function useNumberLocale() {
   const { i18n } = useTranslation();
-  return (value: bigint, code = currency) =>
-    formatMoney(value, code, i18n.language);
+  return useSettings().data?.locale || i18n.language;
+}
+
+/** Format minor units the way this account writes money. */
+export function useMoney(currency: string) {
+  const locale = useNumberLocale();
+  return (value: bigint, code = currency) => formatMoney(value, code, locale);
 }
 
 /** Minor units as a plain number of major units, for drawing charts. */
@@ -20,8 +29,8 @@ export function toMajor(minor: bigint, currency: string): number {
 
 /** Short axis labels such as "3 mil" or "3K", in the active language. */
 export function useCompact(currency: string) {
-  const { i18n } = useTranslation();
-  const format = new Intl.NumberFormat(i18n.language, {
+  const locale = useNumberLocale();
+  const format = new Intl.NumberFormat(locale, {
     notation: "compact",
     maximumFractionDigits: 1,
   });
@@ -64,12 +73,8 @@ export function HeroAmount({
   size?: number;
   id?: string;
 }) {
-  const { i18n } = useTranslation();
-  const { symbol, number, negative } = moneyParts(
-    value,
-    currency,
-    i18n.language,
-  );
+  const locale = useNumberLocale();
+  const { symbol, number, negative } = moneyParts(value, currency, locale);
   const text = `${negative ? "−" : ""}${number}`;
   const fitted = Math.max(
     26,
@@ -143,11 +148,11 @@ export function budgetShare(spent: bigint, budget: bigint | undefined) {
 
 /** An amount without its currency symbol, as list rows show it. */
 export function usePlainAmount(currency: string) {
-  const { i18n } = useTranslation();
+  const locale = useNumberLocale();
   return (value: bigint, code = currency) => {
     const places = digits(code);
     const magnitude = value < 0n ? -value : value;
-    return new Intl.NumberFormat(i18n.language, {
+    return new Intl.NumberFormat(locale, {
       minimumFractionDigits: places,
       maximumFractionDigits: places,
     }).format(Number(magnitude) / 10 ** places);

@@ -96,7 +96,7 @@ Use:
 
 - React.
 - Vite.
-- The app's own design system (`docs/design-system.md`), which replaced Ant Design and Recharts in the redesign. Charts are SVG drawn by that system.
+- The app's own design system (`docs/design-system.md`), with charts drawn as SVG.
 - React Router.
 - TanStack Query.
 - React Hook Form.
@@ -195,20 +195,27 @@ Requirements:
 
 Use consistent financial terminology in every language.
 
-## 8. Application settings
+## 8. Settings
 
-Provide application-wide settings for:
+Settings come in two kinds, and the Settings screen shows them apart.
+
+Personal settings belong to the signed-in person and follow them into every
+account they open:
 
 - Language.
+- Appearance: System, Light or Dark.
+- Date format.
+
+Account settings belong to an account and are shared by everyone in it:
+
 - Default entry/report currency.
+- Number format (locale used to write amounts), or the person's language.
 - Timezone.
 - First day of the week.
-- Default date format.
-- Default monthly-report year.
-- Theme preference.
 - Import defaults.
 
-Persist settings in SQLite.
+Persist both in SQLite: personal settings with the person, account settings
+with the account. Saving one kind never changes the other.
 
 ## 9. Transaction model
 
@@ -238,11 +245,17 @@ Transaction fields:
 
 Requirements:
 
-- Store amounts as positive values.
-- Use transaction type to distinguish income from expenses.
-- Do not use negative values to encode direction.
+- Transactions are a ledger. Once saved, date, type, amount, currency and
+  counterparty never change, and transactions are never deleted.
+- Category, note and budget inclusion are classification and may change.
+- People, imports and assistant tools only ever enter positive amounts. Use
+  transaction type to distinguish income from expenses.
+- To cancel a transaction, reverse it: the system adds a linked entry for the
+  negative amount, on the same date and in the same category. Only the system
+  writes negative amounts, and only as reversals. A transaction is reversed at
+  most once, and a reversal cannot be reversed.
+- A transaction and its reversal always share a category.
 - Derive reporting month and year from the transaction date.
-- Allow transaction editing.
 - Recalculate affected reports immediately after changes.
 - Use optimistic concurrency to prevent silent overwrites.
 
@@ -370,15 +383,14 @@ A recurring commitment should be able to define:
 
 The main dashboard must show:
 
-- Selected reporting year.
-- Total income.
-- Total expenses.
-- Net savings.
-- Savings rate.
-- Budget versus actual status.
-- Shared transaction entry drawer opened from the global top-bar action.
-- Monthly charts.
+- What is left to spend this month, with a pace chart against an even pace.
+- Categories over budget, with a one-tap move of budget for this month.
+- Budgets closest to their limit.
 - Recent transactions.
+
+The Reports tab shows a year's totals (income, expenses, net savings and
+savings rate), income against spending and net savings by month, a
+month-by-month table with budget status, and spending by category.
 
 Net savings:
 
@@ -394,35 +406,36 @@ savings rate = net savings / total income
 
 Handle zero income without division errors.
 
-### Shared entry drawer
+### Adding transactions
 
-Provide one reusable Ant Design entry drawer for the dashboard, transaction
-history, and global creation menu. The same pattern applies to categories,
-budgets, recurring commitments, categorization rules, and what-if plans.
+One add sheet, opened from the green + beside the tab bar on every screen.
+Categories, budgets, recurring commitments, categorization rules and what-if
+plans use the same kind of sheet.
 
 Fields:
 
-- Date.
-- Transaction type.
-- Category.
-- Currency.
-- Amount.
+- Kind (expense or income).
+- Amount, positive only.
+- Category, from a single list of the chosen kind.
 - Merchant, source, or counterparty.
+- Date.
+- Budget inclusion.
 - Note.
 
 Requirements:
 
-- Open it from the sticky top bar's right-aligned create button and dropdown.
 - Do not duplicate create forms or action buttons on individual pages.
-- Use Ant Design Drawer, Form, controls, validation, and feedback components.
-- Validate all values.
-- Show clear success and error feedback.
-- Optimize the mobile flow for minimal taps.
-- Keep the form usable while the on-screen keyboard is open.
+- The sheet's check mark stays disabled until the entry is valid.
+- Validate all values and show clear success and error feedback.
+- Optimize the mobile flow for minimal taps; keep the form usable while the
+  on-screen keyboard is open.
 - Never require horizontal scrolling.
 - Disable duplicate submissions while a request is in progress.
 - Support keyboard submission on desktop.
-- Refresh dashboard data after a successful transaction.
+- Refresh dependent data after a successful transaction.
+
+Opening a saved transaction shows it read-only, with its category, note and
+budget inclusion editable and a Reverse action that asks for confirmation.
 
 ## 14. Monthly breakdown
 
@@ -556,8 +569,8 @@ Create a responsive transaction screen with:
 - Merchant or counterparty filters.
 - Amount filters.
 - Sorting.
-- Editing.
-- Deleting with confirmation.
+- Changing category, note and budget inclusion.
+- Reversing with confirmation.
 - Bulk recategorization.
 - Rule reapplication.
 - CSV export.
@@ -569,7 +582,7 @@ On mobile:
 - Use cards or responsive lists.
 - Do not compress a desktop table until it becomes unreadable.
 - Keep primary actions reachable with one hand.
-- Use drawers or full-screen mobile dialogs when appropriate.
+- Use sheets that slide up from the bottom.
 
 ## 19. Import and export
 
@@ -621,8 +634,11 @@ DELETE /api/v1/categories/:id
 GET    /api/v1/transactions
 POST   /api/v1/transactions
 GET    /api/v1/transactions/:id
-PATCH  /api/v1/transactions/:id
-DELETE /api/v1/transactions/:id
+PATCH  /api/v1/transactions/:id   (category, note, budget inclusion only)
+POST   /api/v1/transactions/reverse
+
+GET    /api/v1/preferences
+PATCH  /api/v1/preferences
 
 GET    /api/v1/budgets
 PUT    /api/v1/budgets/:year/:month
@@ -722,12 +738,12 @@ Requirements:
 
 - No horizontal page scrolling.
 - Touch targets of at least 44px where practical.
-- Mobile-friendly navigation using an Ant Design Drawer or bottom navigation.
+- A floating bottom tab bar with the add button beside it.
 - Tables transform into cards or lists on small screens.
 - Charts resize without clipping.
 - Forms remain usable with mobile keyboards.
 - Dialogs remain inside the viewport.
-- Use Ant Design Grid and responsive breakpoints deliberately.
+- Follow the app's design system (`docs/design-system.md`) for layout and breakpoints.
 - Meet WCAG 2.1 AA where practical.
 - Provide correct labels, focus management, keyboard navigation, contrast, and screen-reader announcements.
 - Respect reduced-motion preferences.
@@ -994,8 +1010,8 @@ The implementation is complete only when:
 2. The application is available on port 8080.
 3. SQLite is stored under host `./data`.
 4. Restarting or rebuilding the container preserves data.
-5. Income and expense transactions can be created, edited, and deleted.
-6. The shared top-bar entry action opens the drawer and persists transactions.
+5. Income and expense transactions can be created, recategorized, and reversed.
+6. The add button beside the tab bar opens the add sheet and persists transactions.
 7. Reports update immediately after transaction changes.
 8. Monthly reports show income, expenses, net savings, budget, and variance.
 9. Annual totals reconcile exactly with the 12 monthly rows.
@@ -1086,30 +1102,19 @@ must remain current when the product changes.
 
 ### UI architecture and interaction rules
 
-> Superseded in part by the redesign: navigation, sheets, charts and theming now follow `docs/design-system.md`. The rules below still describe the behaviour each screen must keep.
-
-- The frontend is React and TypeScript, with each feature/component in its own
-  TypeScript file. Ant Design supplies layouts, navigation, forms, tables,
-  drawers, controls, icons, feedback, and responsive behavior. Recharts is used
-  only for financial charts and receives Ant Design theme tokens.
-- The top bar is sticky. Its left side contains the responsive sidebar control
-  and breadcrumb. Its right side contains the global create action followed by
-  the account dropdown (settings now, profile/logout reserved for later).
-- The sidebar follows Ant Design `Layout.Sider` and `Menu` patterns, supports
-  collapse without broken labels, preserves the active group's open state on
-  refresh, and uses a responsive Drawer on compact screens.
-- The global create action opens the shared entry drawer. Overview and all
-  resource pages do not render duplicate create buttons or dedicated forms.
-- Resource lists use Ant Design `Table`; search, filters, sorting, pagination,
-  selection, and actions follow Ant Design column-attached patterns.
-- Settings are organized into tabs. Theme is its own tab with light, dark, and
-  custom modes. Custom mode exposes background, surface/box, application accent
-  and secondary accent, sidebar accent and secondary accent, plus a light/dark
-  color-behavior setting. These tokens control the complete shell, sidebar
-  selection, collapse trigger, buttons, and overview icon backgrounds.
-- The save action in settings must show a success toast. Invalid custom colors,
-  theme mode, and settings values are rejected with translated validation
-  feedback.
+- The frontend is React and TypeScript, with each feature in its own file, on
+  the app's own design system in `apps/web/src/ui` (see
+  `docs/design-system.md`). There is no third-party component or chart library.
+- Five tabs in a floating tab bar: Summary, Transactions, Budgets, Plan and
+  Reports, with the green add button beside it. Everything else is in the
+  avatar menu: account switching, Household, Settings, Connected Apps and
+  Sign Out.
+- Plan looks ahead (forecast, what-ifs, repeating costs); Reports looks back.
+- Creating and editing happen in sheets with Cancel and a check mark; anything
+  destructive asks first, with Cancel and a red action.
+- Settings save as they change and show a toast. Personal settings and account
+  settings are separate sections.
+- Loading states are skeletons in the shape of the content.
 - Supported languages are English, Spanish, and Brazilian Portuguese. All
   visible labels, errors, empty states, accessibility names, and category names
   are translated; no feature component owns user-facing hardcoded copy.

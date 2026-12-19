@@ -995,35 +995,6 @@
             }
           }
         }
-      },
-      "delete": {
-        "operationId": "delete__api_v1_transactions__id_",
-        "responses": {
-          "204": { "description": "Successful operation" },
-          "default": {
-            "description": "Structured application error",
-            "content": {
-              "application/problem+json": {
-                "schema": { "$ref": "#/components/schemas/Problem" }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": { "type": "string" }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "required": true,
-            "schema": { "type": "string" },
-            "description": "Current optimistic concurrency version."
-          }
-        ]
       }
     },
     "/api/v1/transactions/bulk": {
@@ -1050,11 +1021,18 @@
         }
       }
     },
-    "/api/v1/transactions/bulk-delete": {
+    "/api/v1/transactions/reverse": {
       "post": {
-        "operationId": "post__api_v1_transactions_bulk_delete",
+        "operationId": "post__api_v1_transactions_reverse",
         "responses": {
-          "200": { "description": "Successful operation" },
+          "201": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/FinanceResponse" }
+              }
+            }
+          },
           "default": {
             "description": "Structured application error",
             "content": {
@@ -1068,7 +1046,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/BulkDeleteRequest" }
+              "schema": {
+                "$ref": "#/components/schemas/ReverseTransactionsRequest"
+              }
             }
           }
         }
@@ -1636,7 +1616,9 @@
           "version": { "type": "integer" },
           "createdByUserId": { "type": "string" },
           "creatorDisplayName": { "type": "string" },
-          "creatorPictureUrl": { "type": "string" }
+          "creatorPictureUrl": { "type": "string" },
+          "reversesTransactionId": { "type": "string" },
+          "reversedByTransactionId": { "type": "string" }
         }
       },
       "Budget": {
@@ -1741,21 +1723,67 @@
           },
           "timezone": { "type": "string" },
           "firstDayOfWeek": { "type": "integer" },
-          "dateFormat": { "type": "string" },
+          "dateFormat": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Legacy field retained for wire compatibility; ignored by the application."
+          },
           "reportYear": { "type": "integer" },
-          "theme": { "type": "string" },
+          "theme": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Legacy field retained for wire compatibility; ignored by the application."
+          },
           "importCurrency": { "type": "string" },
           "importDateFormat": { "type": "string" },
           "importDecimalSeparator": { "type": "string" },
           "version": { "type": "integer" },
           "defaultCurrency": { "type": "string" },
-          "customBackground": { "type": "string" },
-          "customSurface": { "type": "string" },
-          "customAccent": { "type": "string" },
-          "customAccentSecondary": { "type": "string" },
-          "customSidebarAccent": { "type": "string" },
-          "customSidebarAccentSecondary": { "type": "string" },
-          "customMode": { "type": "string" }
+          "customBackground": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Legacy field retained for wire compatibility; ignored by the application."
+          },
+          "customSurface": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Legacy field retained for wire compatibility; ignored by the application."
+          },
+          "customAccent": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Legacy field retained for wire compatibility; ignored by the application."
+          },
+          "customAccentSecondary": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Legacy field retained for wire compatibility; ignored by the application."
+          },
+          "customSidebarAccent": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Legacy field retained for wire compatibility; ignored by the application."
+          },
+          "customSidebarAccentSecondary": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Legacy field retained for wire compatibility; ignored by the application."
+          },
+          "customMode": {
+            "type": "string",
+            "deprecated": true,
+            "description": "Legacy field retained for wire compatibility; ignored by the application."
+          },
+          "locale": { "type": "string" }
+        }
+      },
+      "UserPreferences": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "language": { "type": "string" },
+          "theme": { "type": "string" },
+          "dateFormat": { "type": "string" }
         }
       },
       "Pagination": {
@@ -2028,6 +2056,17 @@
             "type": "array",
             "items": { "$ref": "#/components/schemas/TransactionVersion" }
           }
+        }
+      },
+      "ReverseTransactionsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "transactions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/TransactionVersion" }
+          },
+          "note": { "type": "string" }
         }
       },
       "TransactionVersion": {

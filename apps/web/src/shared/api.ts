@@ -11,6 +11,7 @@ import {
   type Category,
   FinanceResponseSchema,
   SettingsSchema,
+  UserPreferencesSchema,
 } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
 /**
  * The account every finance request works in. The server refuses finance
@@ -94,6 +95,14 @@ export function useSettings(enabled = true) {
     enabled,
   });
 }
+/** The signed-in person's own language, appearance and date format. */
+export function usePreferences(enabled = true) {
+  return useQuery({
+    queryKey: ["preferences"],
+    queryFn: () => getMessage("preferences", UserPreferencesSchema),
+    enabled,
+  });
+}
 export function useResources(path: string) {
   return useQuery({
     queryKey: [path],
@@ -103,7 +112,7 @@ export function useResources(path: string) {
 export function useRefresh(_queryKey?: string) {
   const client = useQueryClient();
   return () => {
-    // A shared drawer can change the page behind it and dependent reports.
+    // A sheet can change the screen behind it and the reports that depend on it.
     setTimeout(() => void client.invalidateQueries(), 0);
   };
 }

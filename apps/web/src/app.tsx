@@ -14,14 +14,21 @@ import { Budgets } from "./features/budgets.tsx";
 import { Configuration } from "./features/configuration.tsx";
 import { Connections } from "./features/connections.tsx";
 import { Imports } from "./features/imports.tsx";
-import { Overview } from "./features/overview.tsx";
-import { CategoryReport, YearReport } from "./features/reports.tsx";
+import { PlanPage } from "./features/plan.tsx";
+import { CategoryReport, ReportsPage } from "./features/reports.tsx";
 import { SettingsPage } from "./features/settings.tsx";
 import { type EntryApi, EntryContext, TabBar } from "./features/shell.tsx";
+import { Summary } from "./features/summary.tsx";
+import { TransactionDetail } from "./features/transaction-detail.tsx";
 import { TransactionSheet } from "./features/transaction-sheet.tsx";
 import { Transactions } from "./features/transactions.tsx";
 import { AccountProvider } from "./shared/accounts.tsx";
-import { saveMessage, useRefresh, useSettings } from "./shared/api.ts";
+import {
+  saveMessage,
+  usePreferences,
+  useRefresh,
+  useSettings,
+} from "./shared/api.ts";
 import {
   type AuthUser,
   currentSession,
@@ -94,27 +101,25 @@ function useDetectedTimezone(settings: Settings | undefined) {
   }, [settings, refresh]);
 }
 
-/** Light, dark or the device's choice. Earlier custom themes keep their mode. */
-export function isDark(settings: Settings | undefined, systemDark: boolean) {
-  const theme =
-    settings?.theme === "custom"
-      ? settings.customMode || "light"
-      : settings?.theme;
+/** Light, dark or the device's choice, from the person's own preferences. */
+export function isDark(theme: string | undefined, systemDark: boolean) {
   return theme === "dark" || ((!theme || theme === "system") && systemDark);
 }
 
 function AuthenticatedApp({ user }: { user: AuthUser }) {
   const { t, i18n } = useTranslation();
   const settings = useSettings();
+  const preferences = usePreferences();
   const systemDark = useSystemDark();
   useDetectedTimezone(settings.data);
   useEffect(() => {
-    if (settings.data?.language && settings.data.language !== i18n.language)
-      void i18n.changeLanguage(settings.data.language);
+    const language = preferences.data?.language;
+    if (language && language !== i18n.language)
+      void i18n.changeLanguage(language);
     document.documentElement.lang = i18n.language;
     document.title = t("appName");
-  }, [settings.data?.language, i18n, i18n.language, t]);
-  const dark = isDark(settings.data, systemDark);
+  }, [preferences.data?.language, i18n, i18n.language, t]);
+  const dark = isDark(preferences.data?.theme, systemDark);
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
     document
@@ -139,18 +144,17 @@ function Workspace({ user }: { user: AuthUser }) {
   const location = useLocation();
   const [entry, setEntry] = useState<{
     open: boolean;
-    transaction?: Transaction;
     preset?: { categoryId?: string };
   }>({ open: false });
+  const [detail, setDetail] = useState<Transaction>();
   const api = useMemo<EntryApi>(
     () => ({
       user,
-      openTransaction: (transaction, preset) =>
-        setEntry({
-          open: true,
-          ...(transaction ? { transaction } : {}),
-          ...(preset ? { preset } : {}),
-        }),
+      // A saved transaction opens read-only; a new one opens the add sheet.
+      openTransaction: (transaction, preset) => {
+        if (transaction) setDetail(transaction);
+        else setEntry({ open: true, ...(preset ? { preset } : {}) });
+      },
     }),
     [user],
   );
@@ -161,17 +165,19 @@ function Workspace({ user }: { user: AuthUser }) {
   return (
     <EntryContext.Provider value={api}>
       <Routes>
-        <Route path="/" element={<Overview />} />
+        <Route path="/" element={<Summary />} />
         <Route path="/transactions" element={<Transactions />} />
         <Route path="/budgets" element={<Budgets />} />
-        <Route path="/plan" element={<YearReport />} />
-        {["/reports", "/monthly", "/forecast"].map((path) => (
-          <Route
-            key={path}
-            path={path}
-            element={<Navigate replace to={`/plan${location.search}`} />}
-          />
-        ))}
+        <Route path="/plan" element={<PlanPage />} />
+        <Route path="/reports" element={<ReportsPage />} />
+        <Route
+          path="/monthly"
+          element={<Navigate replace to={`/reports${location.search}`} />}
+        />
+        <Route
+          path="/forecast"
+          element={<Navigate replace to={`/plan${location.search}`} />}
+        />
         <Route path="/category-report" element={<CategoryReport />} />
         {(
           [
@@ -196,9 +202,13 @@ function Workspace({ user }: { user: AuthUser }) {
       <TabBar />
       <TransactionSheet
         open={entry.open}
-        transaction={entry.transaction}
         preset={entry.preset}
         onClose={() => setEntry({ open: false })}
+      />
+      <TransactionDetail
+        transaction={detail}
+        onClose={() => setDetail(undefined)}
+        onOpen={setDetail}
       />
     </EntryContext.Provider>
   );

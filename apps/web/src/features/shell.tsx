@@ -115,7 +115,7 @@ const tabs: {
   icon: SymbolName;
   also?: string[];
 }[] = [
-  { path: "/", id: "overview", label: "summary", icon: "summary" },
+  { path: "/", id: "summary", label: "summary", icon: "summary" },
   {
     path: "/transactions",
     id: "transactions",
@@ -123,11 +123,12 @@ const tabs: {
     icon: "transactions",
   },
   { path: "/budgets", id: "budgets", label: "budgets", icon: "budgets" },
+  { path: "/plan", id: "plan", label: "plan", icon: "plan" },
   {
-    path: "/plan",
-    id: "plan",
-    label: "plan",
-    icon: "plan",
+    path: "/reports",
+    id: "reports",
+    label: "reports",
+    icon: "reports",
     also: ["/category-report"],
   },
 ];

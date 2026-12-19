@@ -92,3 +92,75 @@ it("drops pre-account data, keeps people and sessions, and gives each person a p
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+it("moves theme and date format to each person, and gives old categories the current looks", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "preferences-migration-"));
+  const filename = join(directory, "finance.db");
+  try {
+    // A database as it was after accounts: migrations 1 to 5 and some data.
+    const before = new Database(filename);
+    before.exec(
+      "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL)",
+    );
+    for (const [version, name] of [
+      [1, "0001_initial.sql"],
+      [2, "0002_native_currency.sql"],
+      [3, "0003_users.sql"],
+      [4, "0004_oauth.sql"],
+      [5, "0005_accounts.sql"],
+    ] as const) {
+      const sql = readFileSync(`packages/database/migrations/${name}`, "utf8");
+      before.exec(sql);
+      before
+        .prepare("INSERT INTO schema_migrations VALUES (?, ?)")
+        .run(version, createHash("sha256").update(sql).digest("hex"));
+    }
+    const now = "2026-01-01T00:00:00Z";
+    before.exec(`
+      INSERT INTO users (id, google_sub, display_name, picture_url, created_at) VALUES ('u1', 's1', 'Ana', '', '${now}'), ('u2', 's2', 'Bia', '', '${now}');
+      INSERT INTO accounts (id, kind, name, created_at) VALUES ('a1', 'personal', '', '${now}'), ('a2', 'personal', '', '${now}');
+      INSERT INTO account_members (account_id, user_id, kind, joined_at) VALUES ('a1', 'u1', 'personal', '${now}'), ('a2', 'u2', 'personal', '${now}');
+      INSERT INTO application_settings (account_id, payload, version, created_at) VALUES
+        ('a1', '{"theme":"custom","customMode":"dark","dateFormat":"dd/MM/yyyy"}', 1, '${now}'),
+        ('a2', '{"theme":"light","dateFormat":"yyyy-MM-dd"}', 1, '${now}');
+      INSERT INTO categories (account_id, id, payload, version, created_by_user_id, created_at) VALUES
+        ('a1', 'groceries', '{"slug":"groceries","builtin":true,"icon":"●","color":"#3959A8"}', 1, 'system', '${now}'),
+        ('a1', 'dining', '{"slug":"dining","builtin":true,"icon":"●","color":"#123456"}', 1, 'system', '${now}'),
+        ('a1', 'c1', '{"name":"Gifts","icon":"GiftOutlined","color":"#AA0000"}', 1, 'u1', '${now}');
+    `);
+    before.close();
+    const database = await openDatabase({
+      driver: "sqlite",
+      url: `file:${filename}`,
+    });
+    try {
+      const engine = engineOf(database);
+      const people = await engine.all(
+        "SELECT id, theme, date_format FROM users WHERE id IN ('u1', 'u2') ORDER BY id",
+        [],
+      );
+      expect(people).toEqual([
+        { id: "u1", theme: "dark", date_format: "dd/MM/yyyy" },
+        { id: "u2", theme: "light", date_format: "yyyy-MM-dd" },
+      ]);
+      const looks = Object.fromEntries(
+        (
+          await engine.all(
+            "SELECT id, json_extract(payload, '$.icon') AS icon, json_extract(payload, '$.color') AS color FROM categories ORDER BY id",
+            [],
+          )
+        ).map((row) => [String(row["id"]), [row["icon"], row["color"]]]),
+      );
+      // Untouched built-ins get their palette look; a colour someone chose is kept.
+      expect(looks).toEqual({
+        groceries: ["cart", "#FF8D28"],
+        dining: ["fork", "#123456"],
+        c1: ["gift", "#AA0000"],
+      });
+    } finally {
+      database.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

@@ -108,7 +108,6 @@ function add(path: string, method: string, handler: string) {
           !path.endsWith("/confirm") &&
           !path.endsWith("/preview") &&
           !path.endsWith("/bulk") &&
-          !path.endsWith("/bulk-delete") &&
           !path.endsWith("/move") &&
           !path.endsWith("/copy")
         ? "201"

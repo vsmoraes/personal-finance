@@ -324,7 +324,6 @@ describe("assistant connectors", () => {
       "delete_plan",
       "delete_recurring_commitment",
       "delete_rule",
-      "delete_transaction",
       "get_budget_status",
       "get_forecast",
       "get_summary",
@@ -338,6 +337,7 @@ describe("assistant connectors", () => {
       "preview_import",
       "preview_rules",
       "recategorize_transactions",
+      "reverse_transaction",
       "save_category",
       "save_plan",
       "save_recurring_commitment",
@@ -400,8 +400,10 @@ describe("assistant connectors", () => {
     });
     expect(unknown.isError).toBe(true);
     expect(unknown.content[0]?.text).toContain("list_categories");
-    const deleted = await call(token, "delete_transaction", { id });
-    expect(deleted.content[0]?.text).toContain("Deleted expense of €12.00");
+    const reversed = await call(token, "reverse_transaction", { id });
+    expect(reversed.content[0]?.text).toMatch(
+      /Reversed €12\.00 on .*: added -€12\.00/,
+    );
     // Transactions created by the assistant are attributed to the person who approved it.
     const listed = await inject({
       url: "/api/v1/transactions",
@@ -417,7 +419,7 @@ describe("assistant connectors", () => {
     expect(scope).toBe("finance:read");
     for (const [name, args] of [
       ["add_transaction", { amount: 1 }],
-      ["delete_transaction", { id: "anything" }],
+      ["reverse_transaction", { id: "anything" }],
     ] as const) {
       const attempt = await call(token, name, args);
       expect(attempt.isError).toBe(true);
@@ -466,8 +468,9 @@ describe("assistant connectors", () => {
       ],
       ["add_transaction", { amount: 12, type: "weird" }, /income" or "expense/],
       ["add_transaction", { amount: 1, merchant: "x".repeat(300) }, /too long/],
-      ["delete_transaction", { id: "missing" }, /Nothing was deleted/],
-      ["delete_transaction", {}, /Give the ID/],
+      ["reverse_transaction", { id: "missing" }, /Nothing was changed/],
+      ["reverse_transaction", {}, /Give the ID/],
+      ["add_transaction", { amount: -12 }, /reverse_transaction/],
       ["search_transactions", { start_date: "2026-13-01" }, /calendar day/],
       [
         "search_transactions",
@@ -553,12 +556,21 @@ describe("assistant connectors", () => {
     const id = (first.structuredContent?.["transaction"] as { id: string }).id;
     const updated = await call(token, "update_transaction", {
       id,
-      amount: "15,40",
-      merchant: "Mercadona Centro",
+      category: "Dining",
+      note: "Lunch",
     });
-    expect(updated.isError).toBeFalsy();
-    expect(updated.content[0]?.text).toMatch(/amount €12\.00 → €15\.40/);
-    expect(updated.content[0]?.text).toMatch(/Mercadona Centro/);
+    expect(updated.isError, updated.content[0]?.text).toBeFalsy();
+    expect(updated.content[0]?.text).toMatch(/category Groceries → Dining/);
+    // A ledger: the amount is permanent, so the tool has no way to change it.
+    const amount = await call(token, "update_transaction", { id, amount: 15 });
+    expect(
+      (amount.structuredContent?.["transaction"] as { amount: string }).amount,
+    ).toBe("€12.00");
+    const kind = await call(token, "update_transaction", {
+      id,
+      category: "Salary",
+    });
+    expect(kind.content[0]?.text).toMatch(/same kind/);
     const second = await call(token, "add_transaction", { amount: 3 });
     const otherId = (
       second.structuredContent?.["transaction"] as { id: string }
@@ -573,7 +585,7 @@ describe("assistant connectors", () => {
     });
     expect(found.structuredContent?.["matched"]).toBe(2);
     expect(
-      (await call(token, "update_transaction", { id: "missing", amount: 1 }))
+      (await call(token, "update_transaction", { id: "missing", note: "x" }))
         .content[0]?.text,
     ).toMatch(/Call search_transactions/);
   });
@@ -759,7 +771,7 @@ describe("assistant connectors", () => {
     expect(same.content[0]?.text).toMatch(/two different categories/);
   });
 
-  it("deletes several transactions together", async () => {
+  it("reverses several transactions together and never deletes them", async () => {
     const { access_token: token } = await connect({ allowWrite: true });
     const ids: string[] = [];
     for (const amount of [10, 20, 30]) {
@@ -770,24 +782,29 @@ describe("assistant connectors", () => {
       });
       ids.push((added.structuredContent?.["transaction"] as { id: string }).id);
     }
-    const removed = await call(token, "delete_transaction", {
+    const reversed = await call(token, "reverse_transaction", {
       ids: ids.slice(0, 2),
+      note: "Duplicate import",
     });
-    expect(removed.isError, removed.content[0]?.text).toBeFalsy();
-    expect(removed.content[0]?.text).toBe("Deleted 2 transactions.");
+    expect(reversed.isError, reversed.content[0]?.text).toBeFalsy();
+    expect(reversed.content[0]?.text).toBe(
+      "Reversed 2 transactions; each now has a matching negative entry.",
+    );
     const left = await call(token, "search_transactions", {
       from: "2026-02-01",
       to: "2026-02-28",
     });
+    expect(left.structuredContent?.["matched"]).toBe(5);
+    expect(left.content[0]?.text).toMatch(/expenses €30\.00/);
+    const again = await call(token, "reverse_transaction", { id: ids[0] });
+    expect(again.content[0]?.text).toMatch(/already reversed/);
+    const reversal = (
+      reversed.structuredContent?.["reversals"] as { id: string }[]
+    )[0]?.id;
     expect(
-      (left.structuredContent?.["transactions"] as { id: string }[]).map(
-        (t) => t.id,
-      ),
-    ).toEqual([ids[2]]);
-    const missing = await call(token, "delete_transaction", {
-      ids: [ids[2], "no-such-id"],
-    });
-    expect(missing.content[0]?.text).toMatch(/Nothing was deleted/);
+      (await call(token, "reverse_transaction", { id: reversal })).content[0]
+        ?.text,
+    ).toMatch(/itself a reversal/);
   });
 
   it("reports the pace of this month's spending and each plan's effect", async () => {

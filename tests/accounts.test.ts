@@ -247,7 +247,7 @@ describe("personal accounts are private", () => {
     }
   });
 
-  it("keeps settings per account and language per person", async () => {
+  it("keeps settings per account and preferences per person", async () => {
     const alice = await signIn("alice");
     const settings = async (person: Person, account: string) =>
       JSON.parse(
@@ -260,19 +260,42 @@ describe("personal accounts are private", () => {
     )({
       method: "PATCH",
       url: "/api/v1/settings",
-      payload: { ...current, theme: "dark", language: "pt-BR" },
+      payload: { ...current, defaultCurrency: "BRL", locale: "pt-BR" },
     });
     expect(saved.statusCode, saved.body).toBe(200);
+    const preferences = await as(alice)({
+      method: "PATCH",
+      url: "/api/v1/preferences",
+      payload: { language: "pt-BR", theme: "dark", dateFormat: "dd/MM/yyyy" },
+    });
+    expect(preferences.statusCode, preferences.body).toBe(200);
     const household = await as(alice)({
       method: "POST",
       url: "/api/v1/households",
       payload: { name: "Casa" },
     });
     const householdId = (JSON.parse(household.body) as { id: string }).id;
+    // The household has its own money settings…
     const shared = await settings(alice, householdId);
-    expect(shared["theme"]).toBe("system");
+    expect(shared["defaultCurrency"]).toBe("EUR");
+    expect(shared["locale"] ?? "").toBe("");
+    // …while Alice's language follows her everywhere.
     expect(shared["language"]).toBe("pt-BR");
-    expect((await settings(alice, alice.personal))["theme"]).toBe("dark");
+    expect((await settings(alice, alice.personal))["defaultCurrency"]).toBe(
+      "BRL",
+    );
+    expect(
+      JSON.parse((await as(alice)({ url: "/api/v1/preferences" })).body),
+    ).toEqual({
+      language: "pt-BR",
+      theme: "dark",
+      dateFormat: "dd/MM/yyyy",
+    });
+    // Someone else's preferences are their own.
+    const bob = await signIn("bob");
+    expect(
+      JSON.parse((await as(bob)({ url: "/api/v1/preferences" })).body),
+    ).toMatchObject({ theme: "system" });
   });
 
   it("deletes a person's account, data and sign-in on request", async () => {

@@ -45,8 +45,18 @@ export function service(store: FinanceStore, runtime: Runtime) {
       input.type === p.TransactionType.INCOME ||
         input.type === p.TransactionType.EXPENSE,
     );
-    validateMoney(input.amount, true);
-    assert(input.amount);
+    // Every amount anyone enters or imports is positive. Only the ledger
+    // itself writes negative amounts, when it reverses a transaction; those
+    // reversals never come through here as new entries, and a saved
+    // transaction's amount can never change.
+    assert(input.amount, "INVALID_AMOUNT");
+    digits(input.amount.currencyCode);
+    if (previous)
+      assert(
+        input.amount.minorUnits === previous.amount?.minorUnits,
+        "TRANSACTION_PERMANENT",
+      );
+    else assert(input.amount.minorUnits > 0n, "INVALID_AMOUNT");
     await category(
       input.categoryId,
       input.type,
@@ -71,6 +81,9 @@ export function service(store: FinanceStore, runtime: Runtime) {
       importSource:
         previous?.importSource ?? (importing ? input.importSource : ""),
       externalId: previous?.externalId ?? (importing ? input.externalId : ""),
+      // Ledger links are only ever set by the server.
+      reversesTransactionId: previous?.reversesTransactionId ?? "",
+      reversedByTransactionId: previous?.reversedByTransactionId ?? "",
     });
     delete t.baseAmount;
     if (importing) t = applyRules(t, await allRules()).transaction;
@@ -89,6 +102,26 @@ export function service(store: FinanceStore, runtime: Runtime) {
   ) {
     await store.repositories.transactions.save(t, previous?.version, dedup);
     await store.audit("transaction", previous ? "update" : "create", t.id);
+    // A transaction and its reversal always share a category, so the pair
+    // keeps cancelling out in every category report.
+    const linked = t.reversesTransactionId || t.reversedByTransactionId;
+    if (previous && linked && previous.categoryId !== t.categoryId) {
+      const other = await store.repositories.transactions.get(linked);
+      if (other && other.categoryId !== t.categoryId) {
+        await store.repositories.transactions.save(
+          create(p.TransactionSchema, {
+            ...other,
+            categoryId: t.categoryId,
+            categorizationSource: t.categorizationSource,
+            ruleId: t.ruleId,
+            version: other.version + 1,
+            updatedAt: runtime.now(),
+          }),
+          other.version,
+        );
+        await store.audit("transaction", "update", other.id);
+      }
+    }
   }
   async function filterTransactions(filter: p.ListRequest) {
     assert(

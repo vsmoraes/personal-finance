@@ -89,14 +89,24 @@ test.beforeEach(async ({ request, page, baseURL }) => {
     });
 });
 
-async function removeTransactions(request: APIRequestContext, search: string) {
+/**
+ * Transactions are a ledger and are never deleted, so a test cancels what it
+ * added by reversing it: the pairs add up to nothing in later totals.
+ */
+async function reverseTransactions(request: APIRequestContext, search: string) {
   const rows = fromJsonString(
     FinanceResponseSchema,
-    await (await request.get(`/api/v1/transactions?search=${search}`)).text(),
-  ).transactions;
-  for (const row of rows)
-    await request.delete(`/api/v1/transactions/${row.id}`, {
-      headers: { "if-match": String(row.version) },
+    await (
+      await request.get(`/api/v1/transactions?search=${search}&pageSize=100`)
+    ).text(),
+  ).transactions.filter(
+    (row) => !row.reversesTransactionId && !row.reversedByTransactionId,
+  );
+  if (rows.length)
+    await request.post("/api/v1/transactions/reverse", {
+      data: {
+        transactions: rows.map((row) => ({ id: row.id, version: row.version })),
+      },
     });
 }
 
@@ -164,12 +174,13 @@ test("the tab bar reaches every screen, and Settings reaches the rest", async ({
   page,
 }) => {
   await page.goto("/");
-  await expect(page.locator("#page-overview")).toBeVisible();
+  await expect(page.locator("#page-summary")).toBeVisible();
   for (const [tab, pageId] of [
     ["transactions", "page-transactions"],
     ["budgets", "page-budgets"],
-    ["plan", "page-reports"],
-    ["overview", "page-overview"],
+    ["plan", "page-plan"],
+    ["reports", "page-reports"],
+    ["summary", "page-summary"],
   ] as const) {
     await page.locator(`#nav-link-${tab}`).click();
     await expect(page.locator(`#${pageId}`)).toBeVisible();
@@ -199,11 +210,13 @@ test("the tab bar reaches every screen, and Settings reaches the rest", async ({
     await expect(page.locator("#page-settings")).toBeVisible();
   }
   // Old addresses still land somewhere sensible.
-  await page.goto("/reports");
+  await page.goto("/monthly");
+  await expect(page).toHaveURL(/\/reports/);
+  await page.goto("/forecast");
   await expect(page).toHaveURL(/\/plan/);
 });
 
-test("adds, filters, edits and deletes a transaction", async ({
+test("adds a transaction, recategorizes it, and reverses it instead of deleting", async ({
   page,
   request,
 }) => {
@@ -212,29 +225,93 @@ test("adds, filters, edits and deletes a transaction", async ({
   await openNewTransaction(page);
   await expectSheet(page);
   await page.locator("#amount").fill("12,34");
-  await page.locator("#transaction-category-chip-groceries").click();
+  // One category list; the check mark waits until a category is chosen.
+  await expect(page.locator("#transaction-form-create")).toBeDisabled();
+  await choose(page, "categoryId", "Groceries");
   await page.locator("#counterparty").fill(counterparty);
   await page.locator("#transaction-form-create").click();
   await expect(page.getByText("Transaction added")).toBeVisible();
   await page.locator("#transaction-filter-search").fill(counterparty);
   await expect(page).toHaveURL(new RegExp(`search=${counterparty}`));
-  const row = page.locator('[id^="transaction-row-"]', {
+  const rows = page.locator('[id^="transaction-row-"]', {
     hasText: counterparty,
   });
-  await expect(row).toHaveCount(1);
-  await expect(row).toContainText("12.34");
-  await row.click();
-  await expect(
-    page.getByRole("dialog", { name: "Edit Transaction" }),
-  ).toBeVisible();
-  await page.locator("#amount").fill("20");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("12.34");
+  await rows.click();
+  const detail = page.getByRole("dialog", { name: "Transaction" });
+  await expect(detail).toBeVisible();
+  // What happened is permanent: there is no amount to edit.
+  await expect(detail.locator("#amount")).toHaveCount(0);
+  await choose(page, "categoryId", "Dining");
   await page.locator("#transaction-form-save").click();
-  await expect(row).toContainText("20.00");
-  await row.click();
-  await page.locator("#transaction-delete-button").click();
-  await page.locator("#transaction-delete-confirm").click();
-  await expect(page.getByText("No Matching Transactions")).toBeVisible();
-  await removeTransactions(request, counterparty);
+  await expect(page.getByText("Transaction saved")).toBeVisible();
+  await expect(rows).toContainText("Dining");
+  await rows.click();
+  await page.locator("#transaction-reverse-button").click();
+  await page.locator("#transaction-reverse-confirm").click();
+  await expect(page.getByText("Transaction reversed")).toBeVisible();
+  await expect(rows).toHaveCount(2);
+  await expect(page.locator("#transactions-total-expenses")).toContainText(
+    "€0.00",
+  );
+  // The API refuses to delete or to accept a negative amount.
+  const id = await rows.first().getAttribute("id");
+  expect(
+    (
+      await request.delete(
+        `/api/v1/transactions/${id?.replace("transaction-row-", "")}`,
+      )
+    ).status(),
+  ).toBe(404);
+  const negative = await request.post("/api/v1/transactions", {
+    headers: { "idempotency-key": crypto.randomUUID() },
+    data: {
+      date: { year: 2026, month: 1, day: 2 },
+      type: "TRANSACTION_TYPE_EXPENSE",
+      categoryId: "groceries",
+      amount: { minorUnits: "-100", currencyCode: "EUR" },
+    },
+  });
+  expect(negative.status()).toBe(400);
+});
+
+test("Reports shows the year's totals, charts, month table and categories", async ({
+  page,
+  request,
+}) => {
+  const tag = `report-${crypto.randomUUID().slice(0, 8)}`;
+  await request.post("/api/v1/transactions", {
+    headers: { "idempotency-key": tag },
+    data: {
+      date: { year: 2025, month: 4, day: 2 },
+      type: "TRANSACTION_TYPE_EXPENSE",
+      categoryId: "education",
+      amount: { minorUnits: "4321", currencyCode: "EUR" },
+      counterparty: tag,
+      includeInBudget: true,
+    },
+  });
+  await page.goto("/reports?year=2025");
+  await expect(page.locator("#reports-expenses")).toContainText("€");
+  await expect(
+    page.locator("#report-cashflow-chart svg[role=img]"),
+  ).toBeVisible();
+  await expect(
+    page.locator("#report-savings-chart svg[role=img]"),
+  ).toBeVisible();
+  await expect(page.locator("#report-month-2025-04")).toContainText("43.21");
+  await expect(page.locator("#report-month-table tbody tr")).toHaveCount(12);
+  await expect(page.locator("#report-category-spending")).toContainText(
+    "Education",
+  );
+  await page.locator("#report-categories-link").click();
+  await expect(page.locator("#page-category-report")).toBeVisible();
+  await expect(page.locator("#nav-link-reports")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await reverseTransactions(request, tag);
 });
 
 test("filters live in the URL and the list loads more on demand", async ({
@@ -276,7 +353,7 @@ test("filters live in the URL and the list loads more on demand", async ({
   );
   await page.getByRole("radio", { name: "Income" }).click();
   await expect(page.getByText("No Matching Transactions")).toBeVisible();
-  await removeTransactions(request, tag);
+  await reverseTransactions(request, tag);
 });
 
 test("Summary shows the pace and moves budget to cover an overspent category", async ({
@@ -313,11 +390,11 @@ test("Summary shows the pace and moves budget to cover an overspent category", a
     },
   });
   await page.goto("/");
-  await expect(page.locator("#overview-hero")).toContainText("Left to Spend");
-  await expect(page.locator("#overview-hero svg[role=img]")).toBeVisible();
-  const attention = page.locator("#overview-attention");
+  await expect(page.locator("#summary-hero")).toContainText("Left to Spend");
+  await expect(page.locator("#summary-hero svg[role=img]")).toBeVisible();
+  const attention = page.locator("#summary-attention");
   await expect(attention).toContainText("Gifts");
-  await page.locator("#overview-move-budget").click();
+  await page.locator("#summary-move-budget").click();
   await expect(
     page.getByText(/Moved €30\.00 from Pets to Gifts/),
   ).toBeVisible();
@@ -338,7 +415,7 @@ test("Summary shows the pace and moves budget to cover an overspent category", a
     await request.delete(`/api/v1/budgets/${budget.id}`, {
       headers: { "if-match": "2" },
     });
-  await removeTransactions(request, tag);
+  await reverseTransactions(request, tag);
 });
 
 test("every configuration list creates, edits and deletes through its sheet", async ({
@@ -492,8 +569,6 @@ test("Plan switches a what-if on and lists every what-if's effect", async ({
   await expect(page.locator("#report-forecast-note")).toContainText(
     `€500.00 less than without the ${name} what-if`,
   );
-  await page.locator("#report-months-toggle").click();
-  await expect(page.locator("#report-month-table .row")).toHaveCount(12);
   await request.delete(`/api/v1/scenarios/${created.id}`, {
     headers: { "if-match": String(created.version) },
   });
@@ -517,7 +592,7 @@ test("imports a CSV: upload, map, preview and confirm", async ({
   await expect(page.getByText(tag)).toBeVisible();
   await page.locator("#import-confirm").click();
   await expect(page.getByText("Import complete").first()).toBeVisible();
-  await removeTransactions(request, tag);
+  await reverseTransactions(request, tag);
 });
 
 test("a rule with amount limits saves them in the Settings currency", async ({
@@ -557,8 +632,20 @@ test("a rule with amount limits saves them in the Settings currency", async ({
   await page.locator("#categorization-rules-delete-confirm").click();
 });
 
-test("Settings apply at once, including dark appearance", async ({ page }) => {
+test("your settings and the account's apply at once, including dark appearance", async ({
+  page,
+}) => {
   await page.goto("/settings");
+  await expect(page.locator("#settings-section-personal")).toBeVisible();
+  await expect(page.locator("#settings-section-account")).toBeVisible();
+  await page.locator("#dateFormat").selectOption("dd/MM/yyyy");
+  await expect(page.getByText("Saved").first()).toBeVisible();
+  await page.locator("#locale").selectOption("pt-BR");
+  await page.goto("/budgets?period=2031-04");
+  await page.goto("/settings");
+  await expect(page.locator("#locale")).toHaveValue("pt-BR");
+  await page.locator("#locale").selectOption("");
+  await page.locator("#dateFormat").selectOption("");
   await page.getByRole("radio", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
   const background = await page.evaluate(
@@ -583,7 +670,7 @@ test("screens show skeletons, not spinners, while data loads", async ({
   await expect(loading).toBeVisible();
   await expect(loading.locator(".skeleton").first()).toBeVisible();
   await expect(page.locator(".spinner")).toHaveCount(0);
-  await expect(page.locator("#overview-hero")).toBeVisible({ timeout: 5000 });
+  await expect(page.locator("#summary-hero")).toBeVisible({ timeout: 5000 });
 });
 
 test("touch fields keep a 16px font so phones never zoom", async ({ page }) => {

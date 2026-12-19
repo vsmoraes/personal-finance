@@ -1,13 +1,22 @@
 import { create } from "@bufbuild/protobuf";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
   type Settings,
   SettingsSchema,
+  type UserPreferences,
+  UserPreferencesSchema,
 } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
 import { useAccounts } from "../shared/accounts.tsx";
-import { saveMessage, useRefresh, useSettings } from "../shared/api.ts";
+import {
+  saveMessage,
+  usePreferences,
+  useRefresh,
+  useSettings,
+} from "../shared/api.ts";
+import { dateFormats, formatDate } from "../shared/dates.ts";
 import { currencies, FieldRow } from "../shared/forms.tsx";
 import { ErrorNotice } from "../shared/ui.tsx";
 import {
@@ -24,8 +33,8 @@ import { useToast } from "../ui/overlays.tsx";
 import { AccountButton } from "./shell.tsx";
 
 /**
- * Preferences that apply at once, then everything that is set up once and
- * rarely visited: categories, rules, repeating costs, what-ifs, import.
+ * Your own settings, then this account's, both saved as they change. Then
+ * everything that is set up once and rarely visited.
  */
 export function SettingsPage() {
   const { t } = useTranslation();
@@ -51,14 +60,32 @@ export function SettingsPage() {
       chevron
     />
   );
+  const preferences = usePreferences();
+  const accountName =
+    current.kind === "household" ? current.name : t("personalAccount");
   return (
     <Page id="page-settings" title={t("settings")} toolbar={<AccountButton />}>
+      {preferences.error ? (
+        <ErrorNotice
+          error={preferences.error}
+          onRetry={() => void preferences.refetch()}
+        />
+      ) : preferences.isPending ? (
+        <SkeletonList rows={3} tiles={false} label={t("loading")} />
+      ) : (
+        <PersonalSettings preferences={preferences.data} />
+      )}
       {query.error ? (
         <ErrorNotice error={query.error} onRetry={() => void query.refetch()} />
       ) : query.isPending ? (
         <SkeletonList rows={4} tiles={false} label={t("loading")} />
       ) : (
-        <Preferences key={query.data.version} settings={query.data} />
+        <AccountSettings
+          key={query.data.version}
+          settings={query.data}
+          name={accountName}
+          shared={current.kind === "household"}
+        />
       )}
       <Section title={t("organize")} id="settings-section-organize">
         <List tiles>
@@ -95,49 +122,42 @@ export function SettingsPage() {
   );
 }
 
-function Preferences({ settings }: { settings: Settings }) {
+/** Only for the signed-in person, the same in every account they open. */
+function PersonalSettings({ preferences }: { preferences: UserPreferences }) {
   const { t, i18n } = useTranslation();
-  const refresh = useRefresh("settings");
+  const client = useQueryClient();
   const toast = useToast();
   const [error, setError] = useState<unknown>();
-  // Each choice is saved as it is made; there is no Save button to forget.
-  const save = async (change: Partial<Settings>) => {
+  const save = async (change: Partial<UserPreferences>) => {
     setError(undefined);
     try {
-      await saveMessage(
-        "settings",
-        SettingsSchema,
-        create(SettingsSchema, {
-          ...settings,
-          // A new account has no language saved yet; keep the one on screen.
-          language: settings.language || i18n.language,
-          ...change,
-        }),
+      const saved = await saveMessage(
+        "preferences",
+        UserPreferencesSchema,
+        create(UserPreferencesSchema, { ...preferences, ...change }),
         "PATCH",
       );
+      client.setQueryData(["preferences"], saved);
       if (change.language) await i18n.changeLanguage(change.language);
-      refresh();
       toast.show(t("saved"));
     } catch (e) {
       setError(e);
     }
   };
-  // A custom theme from earlier versions shows as the mode it was based on.
-  const theme =
-    settings.theme === "custom"
-      ? settings.customMode || "light"
-      : settings.theme === "purple"
-        ? "light"
-        : settings.theme || "system";
+  const sample = "2026-03-14";
   return (
     <>
       {error ? <ErrorNotice error={error} /> : null}
-      <Section title={t("appearance")} id="settings-section-appearance">
+      <Section
+        title={t("yourSettings")}
+        id="settings-section-personal"
+        footer={t("yourSettingsHelp")}
+      >
         <Segmented
           id="settings-theme"
           label={t("appearance")}
-          value={theme}
-          onChange={(value) => void save({ theme: value })}
+          value={preferences.theme || "system"}
+          onChange={(theme) => void save({ theme })}
           options={[
             {
               value: "system",
@@ -148,18 +168,12 @@ function Preferences({ settings }: { settings: Settings }) {
             { value: "dark", label: t("dark"), id: "settings-theme-dark" },
           ]}
         />
-      </Section>
-      <Section
-        title={t("preferences")}
-        id="settings-section-general"
-        footer={t("currencySettingsHelp")}
-      >
         <List>
           <FieldRow label={t("language")}>
             <Select
               id="language"
               label={t("language")}
-              value={settings.language || i18n.language}
+              value={preferences.language || i18n.language}
               onChange={(language) => void save({ language })}
               options={[
                 { value: "en", label: "English" },
@@ -168,6 +182,69 @@ function Preferences({ settings }: { settings: Settings }) {
               ]}
             />
           </FieldRow>
+          <FieldRow label={t("dateFormat")}>
+            <Select
+              id="dateFormat"
+              label={t("dateFormat")}
+              value={preferences.dateFormat}
+              onChange={(dateFormat) => void save({ dateFormat })}
+              options={dateFormats.map((pattern) => ({
+                value: pattern,
+                label: pattern
+                  ? formatDate(sample, pattern, i18n.language)
+                  : `${t("followLanguage")} (${formatDate(sample, "", i18n.language)})`,
+              }))}
+            />
+          </FieldRow>
+        </List>
+      </Section>
+    </>
+  );
+}
+
+/** Shared by everyone in the account: money, time and import defaults. */
+function AccountSettings({
+  settings,
+  name,
+  shared,
+}: {
+  settings: Settings;
+  name: string;
+  shared: boolean;
+}) {
+  const { t, i18n } = useTranslation();
+  const refresh = useRefresh("settings");
+  const toast = useToast();
+  const [error, setError] = useState<unknown>();
+  const save = async (change: Partial<Settings>) => {
+    setError(undefined);
+    try {
+      await saveMessage(
+        "settings",
+        SettingsSchema,
+        create(SettingsSchema, { ...settings, ...change }),
+        "PATCH",
+      );
+      refresh();
+      toast.show(t("saved"));
+    } catch (e) {
+      setError(e);
+    }
+  };
+  const example = (locale: string) =>
+    new Intl.NumberFormat(locale || i18n.language, {
+      style: "currency",
+      currency: settings.defaultCurrency,
+    }).format(1234.5);
+  return (
+    <>
+      {error ? <ErrorNotice error={error} /> : null}
+      <Section
+        title={t("accountSettingsTitle", { name })}
+        id="settings-section-account"
+        footer={t(shared ? "accountSettingsSharedHelp" : "accountSettingsHelp")}
+      >
+        <List>
           <FieldRow label={t("defaultCurrency")}>
             <Select
               id="defaultCurrency"
@@ -177,6 +254,29 @@ function Preferences({ settings }: { settings: Settings }) {
               options={currencies}
             />
           </FieldRow>
+          <FieldRow label={t("numberFormat")}>
+            <Select
+              id="locale"
+              label={t("numberFormat")}
+              value={settings.locale}
+              onChange={(locale) => void save({ locale })}
+              options={[
+                "",
+                "en-US",
+                "en-GB",
+                "es-ES",
+                "pt-BR",
+                "pt-PT",
+                "de-DE",
+                "fr-FR",
+              ].map((locale) => ({
+                value: locale,
+                label: locale
+                  ? `${new Intl.DisplayNames([i18n.language], { type: "region" }).of(locale.split("-")[1] ?? "") ?? locale} · ${example(locale)}`
+                  : `${t("followLanguage")} · ${example("")}`,
+              }))}
+            />
+          </FieldRow>
           <FieldRow label={t("timezone")}>
             <Select
               id="timezone"
@@ -184,10 +284,7 @@ function Preferences({ settings }: { settings: Settings }) {
               value={settings.timezone}
               onChange={(timezone) => void save({ timezone })}
               options={["UTC", ...Intl.supportedValuesOf("timeZone")].map(
-                (value) => ({
-                  value,
-                  label: value.replaceAll("_", " "),
-                }),
+                (value) => ({ value, label: value.replaceAll("_", " ") }),
               )}
             />
           </FieldRow>
@@ -210,17 +307,14 @@ function Preferences({ settings }: { settings: Settings }) {
       </Section>
       <Section title={t("importDefaults")} footer={t("importDefaultsHelp")}>
         <List>
-          <FieldRow label={t("dateFormat")}>
+          <FieldRow label={t("importDateFormat")}>
             <Select
               id="importDateFormat"
-              label={t("dateFormat")}
+              label={t("importDateFormat")}
               value={settings.importDateFormat || "yyyy-MM-dd"}
               onChange={(importDateFormat) => void save({ importDateFormat })}
               options={["yyyy-MM-dd", "dd/MM/yyyy", "MM/dd/yyyy"].map(
-                (value) => ({
-                  value,
-                  label: value,
-                }),
+                (value) => ({ value, label: value }),
               )}
             />
           </FieldRow>

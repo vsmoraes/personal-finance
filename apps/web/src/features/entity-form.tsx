@@ -26,7 +26,7 @@ import {
   type OptionGroup,
   SymbolField,
 } from "../shared/forms.tsx";
-import { parseTyped, typedAmount } from "../shared/money.tsx";
+import { parseTyped, typedAmount, useNumberLocale } from "../shared/money.tsx";
 import { ErrorNotice } from "../shared/ui.tsx";
 import { Button, List, Section, Select, Switch } from "../ui/components.tsx";
 import { Alert, Sheet, useToast } from "../ui/overlays.tsx";
@@ -194,13 +194,14 @@ function EntityForm({
   setValid: (valid: boolean) => void;
   onSaved: (saved: JsonValue) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const refresh = useRefresh(resource);
   const toast = useToast();
   const currency = useSettings().data?.defaultCurrency ?? "EUR";
   const categories = useResources("categories").data?.categories ?? [];
+  const numberLocale = useNumberLocale();
   const typed = (minor: bigint, code = currency) =>
-    typedAmount(decimalAmount(minor, code), i18n.language);
+    typedAmount(decimalAmount(minor, code), numberLocale);
   const [overrides, setOverrides] = useState<Override[]>(() =>
     entity?.$typeName === "finance.v1.Scenario"
       ? entity.overrides.map((o) => ({
