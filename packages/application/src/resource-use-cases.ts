@@ -87,6 +87,8 @@ export class ResourceUseCases {
     version: number,
   ): Promise<void> {
     return this.store.atomic(async () => {
+      // Transactions are a ledger: they are reversed, never deleted.
+      assert(String(resource) !== "transactions", "TRANSACTION_PERMANENT", 405);
       const value = await this.get(resource, id);
       assert(value.version === version, "CONFLICT", 409);
       if (value.$typeName === "finance.v1.Category") {

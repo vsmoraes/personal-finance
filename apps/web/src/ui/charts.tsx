@@ -294,7 +294,8 @@ export function YearBars({
   format: (value: number) => string;
 }) {
   const max = niceMax(Math.max(...income, ...expenses, 1));
-  const y = (v: number) => +(120 - (v / max) * 110).toFixed(1);
+  // Reversals can leave a month below zero; bars start at zero regardless.
+  const y = (v: number) => +(120 - (Math.max(0, v) / max) * 110).toFixed(1);
   const step = 306 / months.length;
   return (
     <svg
@@ -345,6 +346,83 @@ export function YearBars({
           </g>
         );
       })}
+    </svg>
+  );
+}
+
+/**
+ * Net saved each month: bars above zero in the label colour, below zero in
+ * red, so a month that lost money is visible at a glance.
+ */
+export function NetBars({
+  label,
+  months,
+  values,
+  actual,
+  format,
+}: {
+  label: string;
+  months: string[];
+  values: number[];
+  actual: boolean[];
+  format: (value: number) => string;
+}) {
+  const top = niceMax(Math.max(...values, 1));
+  const lowest = Math.min(...values, 0);
+  const bottom = lowest < 0 ? niceMax(-lowest) : 0;
+  const span = top + bottom || 1;
+  const zero = 10 + (top / span) * 110;
+  const y = (v: number) => +(zero - (v / span) * 110).toFixed(1);
+  const step = 306 / months.length;
+  const ticks = [top, 0, ...(bottom ? [-bottom] : [])];
+  return (
+    <svg
+      className="chart"
+      role="img"
+      aria-label={label}
+      viewBox={`0 0 ${W} 150`}
+    >
+      {ticks.map((value) => (
+        <g key={value}>
+          <line
+            x1="0"
+            x2="306"
+            y1={y(value)}
+            y2={y(value)}
+            stroke={value === 0 ? "var(--label-tertiary)" : "var(--separator)"}
+            strokeWidth={value === 0 ? 0.8 : 0.6}
+          />
+          <text x="312" y={y(value) + 4}>
+            {format(value)}
+          </text>
+        </g>
+      ))}
+      {values.map((value, i) => {
+        const x = 6 + i * step;
+        const height = Math.abs(y(value) - zero);
+        return (
+          <rect
+            key={i}
+            x={x}
+            y={value >= 0 ? y(value) : zero}
+            width={Math.max(6, step - 10)}
+            height={Math.max(height, value ? 1.5 : 0)}
+            rx="3"
+            opacity={actual[i] ? 1 : 0.45}
+            fill={value < 0 ? "var(--alert)" : "var(--label)"}
+          />
+        );
+      })}
+      {months.map((month, i) => (
+        <text
+          key={i}
+          x={6 + i * step + (step - 10) / 2}
+          y="146"
+          textAnchor="middle"
+        >
+          {month}
+        </text>
+      ))}
     </svg>
   );
 }

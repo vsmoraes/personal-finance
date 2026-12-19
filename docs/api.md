@@ -60,7 +60,9 @@ Settings are a single application-wide message. The default currency is a prefer
 
 `POST /budgets/move` takes `{month, fromCategoryId, toCategoryId, amount}` and moves that amount of budget for that month only, in one transaction: each category gets a budget for that month alone, and a budget that started that month and runs on moves to start the next month. It answers `400 BUDGET_TOO_SMALL` if the source would go below zero, and returns the two month budgets.
 
-`POST /transactions/bulk-delete` takes `{transactions: [{id, version}]}` (1–500) and deletes them all, or none with `409 CONFLICT` if any changed, answering `{deleted: n}`.
+Transactions are a ledger. `PATCH /transactions/:id` changes only `categoryId` (to one of the same type), `note` and `includeInBudget`; any other difference is refused with `400 TRANSACTION_PERMANENT`. There is no delete. `POST /transactions/reverse` takes `{transactions: [{id, version}], note?}` (1–500) and answers `201` with the new entries: each has the negative amount, the original's date, type and category, and `reversesTransactionId`; the original gets `reversedByTransactionId`. A transaction can be reversed once (`409 ALREADY_REVERSED`) and a reversal cannot be reversed (`400 IS_REVERSAL`); a stale version cancels the whole request with `409 CONFLICT`. Changing the category of one side of a pair moves the other too. Creating or importing a transaction with an amount of zero or below answers `400 INVALID_AMOUNT`, and the link fields are ignored on input.
+
+`GET /preferences` and `PATCH /preferences` read and change the signed-in person's own `language` (en, es, pt-BR), `theme` (system, light, dark) and `dateFormat` (empty, `dd/MM/yyyy`, `MM/dd/yyyy`, `yyyy-MM-dd` or `d MMM yyyy`). They need no account. `PATCH /settings` changes the account's settings, including `locale` (a BCP 47 tag used to write amounts, or empty for each person's language); it never changes anyone's language, theme or date format.
 
 ## Imports and exports
 

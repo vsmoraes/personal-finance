@@ -1,13 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 
-import {
-  type RecurringCommitment,
-  ReportResponseSchema,
-  type Scenario,
-} from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
+import { ReportResponseSchema } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
 import {
   categoryName,
   getMessage,
@@ -16,7 +11,6 @@ import {
 } from "../shared/api.ts";
 import { categoryColor, CategoryTile } from "../shared/category-icons.tsx";
 import {
-  HeroAmount,
   toMajor,
   useCompact,
   useMoney,
@@ -29,9 +23,8 @@ import {
   usePeriod,
 } from "../shared/period.tsx";
 import { ErrorNotice } from "../shared/ui.tsx";
-import { ForecastChart, YearBars } from "../ui/charts.tsx";
+import { NetBars, YearBars } from "../ui/charts.tsx";
 import {
-  Button,
   ButtonLink,
   Card,
   EmptyState,
@@ -41,45 +34,31 @@ import {
   Row,
   Section,
   SkeletonChart,
-  SkeletonHero,
+  SkeletonFigures,
   SkeletonList,
-  Switch,
 } from "../ui/components.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { Menu } from "../ui/overlays.tsx";
-import { type Entity, EntitySheet, type Resource } from "./entity-form.tsx";
 import { AccountButton, PeriodTitle } from "./shell.tsx";
 
-function useReport(
-  kind: "forecast" | "categories",
-  year: number,
-  month = 0,
-  scenario = "",
-) {
+function useReport(kind: "monthly" | "categories", year: number, month = 0) {
   const currency = useSettings().data?.defaultCurrency ?? "EUR";
   return useQuery({
-    queryKey: ["report", kind, year, month, scenario, currency],
+    queryKey: ["report", kind, year, month, "", currency],
     queryFn: () =>
       getMessage(
-        `reports/${kind}?year=${year}&month=${month}&scenarioId=${scenario}&currencyCode=${currency}`,
+        `reports/${kind}?year=${year}&month=${month}&currencyCode=${currency}`,
         ReportResponseSchema,
       ),
   });
 }
 
-function cumulative(values: bigint[], currency: string) {
-  let running = 0;
-  return values.map((value) => {
-    running += toMajor(value, currency);
-    return running;
-  });
-}
-
 /**
- * The year ahead: what it should save, how each what-if changes that, the
- * months one by one, the costs that repeat, and where the money went.
+ * What actually happened in a year: totals, money in against spending, what
+ * was saved each month, every month in a table with its budget, and where
+ * the money went. Plan looks ahead; Reports looks back.
  */
-export function YearReport() {
+export function ReportsPage() {
   const { t, i18n } = useTranslation();
   const settings = useSettings().data;
   const currency = settings?.defaultCurrency ?? "EUR";
@@ -88,95 +67,61 @@ export function YearReport() {
   const compact = useCompact(currency);
   const now = currentPeriod(settings?.timezone);
   const [params, setParams] = useSearchParams();
-  // In December the year is nearly done, so the plan looks at the next one.
-  const planYear = now.month === 12 ? now.year + 1 : now.year;
-  const year = Number(params.get("year")) || planYear;
-  const scenario = params.get("scenarioId") ?? "";
-  const scenarios = useResources("scenarios").data?.scenarios ?? [];
-  const commitments = useResources("recurring-commitments");
+  const year = Number(params.get("year")) || now.year;
+  const monthly = useReport("monthly", year);
+  const byCategory = useReport("categories", year);
   const categories = useResources("categories").data?.categories ?? [];
-  // One forecast call returns the year with the chosen what-if, the year
-  // without it, and every what-if's effect, so the list needs no more calls.
-  const report = useReport("forecast", year, 0, scenario);
-  const spending = useReport("categories", year);
-  const [sheet, setSheet] = useState<{ resource: Resource; entity?: Entity }>();
-  const [showMonths, setShowMonths] = useState(false);
-  const set = (next: Record<string, string>) =>
-    setParams(
-      (old) => {
-        const updated = new URLSearchParams(old);
-        for (const [key, value] of Object.entries(next))
-          if (value) updated.set(key, value);
-          else updated.delete(key);
-        return updated;
-      },
-      { replace: true },
-    );
-  const rows = report.data?.rows ?? [];
-  const months = rows.map((row) =>
+  const thisMonth = periodKey(now);
+  // Months still to come have nothing to report yet.
+  const rows = (monthly.data?.rows ?? []).filter((row) => row.key <= thisMonth);
+  const totals = monthly.data?.totals;
+  const letters = rows.map((row) =>
     monthName(row.key, i18n.language).slice(0, 1),
   );
-  const chosen = scenarios.find((item) => item.id === scenario);
-  const total = report.data?.totals?.netSavings ?? 0n;
-  const baseline = report.data?.baseline ?? [];
-  const impact = (id: string) =>
-    report.data?.scenarioImpacts.find((item) => item.scenarioId === id);
-  const chosenImpact = chosen ? impact(chosen.id) : undefined;
-  const yearCommitments = (commitments.data?.commitments ?? []).filter(
-    (c) =>
-      c.amount?.currencyCode === currency &&
-      c.startMonth <= `${year}-12` &&
-      (!c.endMonth || c.endMonth >= `${year}-01`),
-  );
-  const monthly = yearCommitments
-    .filter((c) => c.intervalMonths === 1)
-    .reduce((sum, c) => sum + (c.amount?.minorUnits ?? 0n), 0n);
-  const signed = (minor: bigint) =>
-    `${minor < 0n ? "−" : "+"}${plain(minor < 0n ? -minor : minor)}`;
-  const spendRows = (spending.data?.rows ?? [])
+  const signed = (minor: bigint) => `${minor < 0n ? "−" : "+"}${plain(minor)}`;
+  const rate = totals?.savingsRate
+    ? `${(Number(totals.savingsRate) / 100).toLocaleString(i18n.language, { maximumFractionDigits: 1 })}%`
+    : "—";
+  const spending = (byCategory.data?.rows ?? [])
     .filter((row) => row.expenses > 0n)
     .sort((a, b) => (a.expenses > b.expenses ? -1 : 1));
-  const largest = spendRows[0]?.expenses ?? 1n;
-  const repeatDetail = (c: RecurringCommitment) =>
-    [
-      c.intervalMonths === 1
-        ? t("everyMonth")
-        : t("everyMonths", { count: c.intervalMonths }),
-      c.contributesToBudget ? t("countedInBudgets") : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
+  const largest = spending[0]?.expenses ?? 1n;
+  const status = (budget: bigint | undefined, variance: bigint | undefined) =>
+    budget === undefined || budget === 0n
+      ? "—"
+      : (variance ?? 0n) < 0n
+        ? t("moneyOver", { amount: plain(-(variance ?? 0n)) })
+        : t("moneyLeft", { amount: plain(variance ?? 0n) });
   return (
     <Page
       id="page-reports"
-      title={t("plan")}
+      title={t("reports")}
       titleControl={
         <div>
-          <h1 className="t-large-title">{t("plan")}</h1>
+          <h1 className="t-large-title">{t("reports")}</h1>
           <Menu
-            id="report-year"
+            id="reports-year"
             label={t("year")}
             align="start"
             trigger={(props) => (
               <button
                 {...props}
                 type="button"
-                id="report-year-button"
+                id="reports-year-button"
                 className="text-button period-button"
-                aria-label={`${t("year")}: ${t("forecastFor", { year })}`}
+                aria-label={`${t("year")}: ${year}`}
               >
-                {t("forecastFor", { year })}
+                {year}
                 <Icon name="chevronDown" size={14} weight={2.6} />
               </button>
             )}
-            entries={[-1, 0, 1, 2].map((step) => ({
-              id: `report-year-${now.year + step}`,
+            entries={[0, -1, -2, -3].map((step) => ({
+              id: `reports-year-${now.year + step}`,
               label: String(now.year + step),
               checked: year === now.year + step,
               onSelect: () =>
-                set({
-                  year:
-                    now.year + step === planYear ? "" : String(now.year + step),
+                setParams(step ? { year: String(now.year + step) } : {}, {
+                  replace: true,
                 }),
             }))}
           />
@@ -184,229 +129,138 @@ export function YearReport() {
       }
       toolbar={<AccountButton />}
     >
-      {report.error ? (
+      {monthly.error ? (
         <ErrorNotice
-          error={report.error}
-          onRetry={() => void report.refetch()}
+          error={monthly.error}
+          onRetry={() => void monthly.refetch()}
         />
-      ) : report.isPending ? (
-        <SkeletonHero label={t("loading")} />
+      ) : monthly.isPending ? (
+        <>
+          <SkeletonFigures count={2} />
+          <SkeletonChart label={t("loading")} />
+        </>
       ) : (
-        <Card id="report-savings-chart">
-          <p className="t-headline">
-            {t("savedBy", {
-              month: `${monthName(`${year}-12`, i18n.language, "long")} ${year}`,
-            })}
-          </p>
-          <div
-            className={total < 0n ? "is-alert" : ""}
-            style={{ marginTop: 4 }}
+        <>
+          <Card id="reports-totals">
+            <div className="figure-grid is-two-by-two">
+              <div className="figure" id="reports-income">
+                <span className="t-subhead secondary">{t("moneyIn")}</span>
+                <span className="money">{money(totals?.income ?? 0n)}</span>
+              </div>
+              <div className="figure" id="reports-expenses">
+                <span className="t-subhead secondary">{t("spent")}</span>
+                <span className="money">{money(totals?.expenses ?? 0n)}</span>
+              </div>
+              <div className="figure" id="reports-net">
+                <span className="t-subhead secondary">{t("netSaved")}</span>
+                <span
+                  className={`money ${(totals?.netSavings ?? 0n) < 0n ? "is-alert" : ""}`}
+                >
+                  {money(totals?.netSavings ?? 0n)}
+                </span>
+              </div>
+              <div className="figure" id="reports-rate">
+                <span className="t-subhead secondary">{t("savingsRate")}</span>
+                <span className="money">{rate}</span>
+              </div>
+            </div>
+          </Card>
+          <Section title={t("moneyInAndSpent")} id="report-cashflow-chart">
+            <Card>
+              <YearBars
+                label={t("yearBarsLabel", { year })}
+                months={letters}
+                income={rows.map((row) => toMajor(row.income, currency))}
+                expenses={rows.map((row) => toMajor(row.expenses, currency))}
+                actual={rows.map(() => true)}
+                format={compact}
+              />
+              <div className="legend t-footnote secondary">
+                <span>
+                  <i className="legend-swatch is-income" />
+                  {t("moneyIn")}
+                </span>
+                <span>
+                  <i className="legend-swatch is-expense" />
+                  {t("spent")}
+                </span>
+              </div>
+            </Card>
+          </Section>
+          <Section title={t("netSavedByMonth")} id="report-savings-chart">
+            <Card>
+              <NetBars
+                label={t("netBarsLabel", { year })}
+                months={letters}
+                values={rows.map((row) => toMajor(row.netSavings, currency))}
+                actual={rows.map(() => true)}
+                format={compact}
+              />
+            </Card>
+          </Section>
+          <Section
+            title={t("monthByMonth")}
+            id="report-month-table"
+            footer={t("monthTableHelp")}
           >
-            <HeroAmount
-              id="report-year-savings"
-              value={total}
-              currency={currency}
-            />
-          </div>
-          <p className="t-subhead secondary" id="report-forecast-note">
-            {chosen && chosenImpact
-              ? t(
-                  chosenImpact.difference < 0n
-                    ? "lessThanWithout"
-                    : "moreThanWithout",
-                  {
-                    amount: money(
-                      chosenImpact.difference < 0n
-                        ? -chosenImpact.difference
-                        : chosenImpact.difference,
-                    ),
-                    name: chosen.name,
-                  },
-                )
-              : total < 0n
-                ? t("yearShortfall")
-                : t("forecastExplanation")}
-          </p>
-          <ForecastChart
-            label={t("forecastChartLabel", { year })}
-            months={months}
-            base={cumulative(
-              (baseline.length ? baseline : rows).map((row) => row.netSavings),
-              currency,
-            )}
-            {...(chosen
-              ? {
-                  plan: cumulative(
-                    rows.map((row) => row.netSavings),
-                    currency,
-                  ),
-                }
-              : {})}
-            format={compact}
-            labels={{
-              base: t(chosen ? "without" : "saved"),
-              plan: chosen?.name ?? "",
-            }}
-          />
-        </Card>
-      )}
-      <Section
-        title={t("whatIfs")}
-        id="report-forecast-scenario"
-        footer={scenarios.length ? t("whatIfHelp") : undefined}
-      >
-        <List>
-          {scenarios.map((item: Scenario) => {
-            const effect = impact(item.id);
-            return (
-              <Row
-                key={item.id}
-                id={`scenario-row-${item.id}`}
-                title={item.name}
-                subtitle={t("overrideCount", { count: item.overrides.length })}
-                trailing={
-                  <span
-                    style={{ display: "flex", alignItems: "center", gap: 12 }}
-                  >
-                    {effect ? (
-                      <span
-                        className={`t-subhead money ${effect.difference < 0n ? "is-alert" : "secondary"}`}
+            <div className="card table-card">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">{t("month")}</th>
+                    <th scope="col">{t("moneyIn")}</th>
+                    <th scope="col">{t("spent")}</th>
+                    <th scope="col">{t("netSaved")}</th>
+                    <th scope="col">{t("budget")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.key} id={`report-month-${row.key}`}>
+                      <th scope="row">
+                        {monthName(row.key, i18n.language, "long")}
+                      </th>
+                      <td>{plain(row.income)}</td>
+                      <td>{plain(row.expenses)}</td>
+                      <td className={row.netSavings < 0n ? "is-alert" : ""}>
+                        {signed(row.netSavings)}
+                      </td>
+                      <td
+                        className={
+                          (row.variance ?? 0n) < 0n ? "is-alert" : "secondary"
+                        }
                       >
-                        {signed(effect.difference)}
-                      </span>
-                    ) : null}
-                    <Switch
-                      id={`scenario-toggle-${item.id}`}
-                      label={t("includeWhatIf", { name: item.name })}
-                      checked={item.id === scenario}
-                      onChange={(on) => set({ scenarioId: on ? item.id : "" })}
-                    />
-                    <button
-                      type="button"
-                      className="icon-button is-plain is-small"
-                      aria-label={t("editNamed", { name: item.name })}
-                      id={`scenario-edit-${item.id}`}
-                      onClick={() =>
-                        setSheet({ resource: "scenarios", entity: item })
+                        {status(row.budget, row.variance)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th scope="row">{t("totalYear")}</th>
+                    <td>{plain(totals?.income ?? 0n)}</td>
+                    <td>{plain(totals?.expenses ?? 0n)}</td>
+                    <td
+                      className={
+                        (totals?.netSavings ?? 0n) < 0n ? "is-alert" : ""
                       }
                     >
-                      <Icon name="info" size={22} />
-                    </button>
-                  </span>
-                }
-              />
-            );
-          })}
-          <Row
-            id="scenarios-create-button"
-            onClick={() => setSheet({ resource: "scenarios" })}
-            tone="link"
-            leading={<Icon name="plusCircle" size={24} />}
-            title={t("newWhatIf")}
-          />
-        </List>
-      </Section>
-      <Section
-        title={t("everyMonthTitle")}
-        trailing={
-          monthly > 0n ? (
-            <span className="t-subhead secondary money">{money(monthly)}</span>
-          ) : null
-        }
-      >
-        {commitments.isPending ? (
-          <SkeletonList rows={3} tiles={false} label={t("loading")} />
-        ) : (
-          <List tiles>
-            {yearCommitments.map((c) => (
-              <Row
-                key={c.id}
-                id={`recurring-commitments-row-${c.id}`}
-                onClick={() =>
-                  setSheet({ resource: "recurring-commitments", entity: c })
-                }
-                leading={
-                  <CategoryTile
-                    category={categories.find(
-                      (item) => item.id === c.categoryId,
-                    )}
-                  />
-                }
-                title={c.description}
-                subtitle={repeatDetail(c)}
-                trailing={
-                  <span className="row-amount money">
-                    {plain(c.amount?.minorUnits ?? 0n)}
-                  </span>
-                }
-              />
-            ))}
-            <Row
-              id="recurring-commitments-create-button"
-              onClick={() => setSheet({ resource: "recurring-commitments" })}
-              tone="link"
-              leading={<Icon name="plusCircle" size={24} />}
-              title={t("newRepeatingCost")}
-            />
-          </List>
-        )}
-      </Section>
-      {report.isPending ? (
-        <SkeletonChart label={t("loading")} />
-      ) : rows.length ? (
-        <Section title={t("monthByMonth")} id="report-cashflow-chart">
-          <Card>
-            <YearBars
-              label={t("yearBarsLabel", { year })}
-              months={months}
-              income={rows.map((row) => toMajor(row.income, currency))}
-              expenses={rows.map((row) => toMajor(row.expenses, currency))}
-              actual={rows.map((row) => row.actual)}
-              format={compact}
-            />
-            <div className="legend t-footnote secondary">
-              <span>
-                <i className="legend-swatch is-income" />
-                {t("moneyIn")}
-              </span>
-              <span>
-                <i className="legend-swatch is-expense" />
-                {t("spent")}
-              </span>
-              <span>{t("forecastMonthsLighter")}</span>
-            </div>
-            <Button
-              id="report-months-toggle"
-              variant="plain"
-              size="small"
-              aria-expanded={showMonths}
-              onClick={() => setShowMonths((v) => !v)}
-              style={{ marginTop: 8 }}
-            >
-              {t(showMonths ? "hideMonths" : "showMonths")}
-            </Button>
-          </Card>
-          {showMonths ? (
-            <List id="report-month-table">
-              {rows.map((row) => (
-                <Row
-                  key={row.key}
-                  id={`report-month-${row.key}`}
-                  title={`${monthName(row.key, i18n.language, "long")}${row.actual ? "" : ` · ${t("forecast")}`}`}
-                  subtitle={`${t("moneyIn")} ${plain(row.income)} · ${t("spent")} ${plain(row.expenses)}`}
-                  trailing={
-                    <span
-                      className={`row-amount money ${row.netSavings < 0n ? "is-alert" : ""}`}
+                      {signed(totals?.netSavings ?? 0n)}
+                    </td>
+                    <td
+                      className={
+                        (totals?.variance ?? 0n) < 0n ? "is-alert" : "secondary"
+                      }
                     >
-                      {signed(row.netSavings)}
-                    </span>
-                  }
-                />
-              ))}
-            </List>
-          ) : null}
-        </Section>
-      ) : null}
+                      {status(totals?.budget, totals?.variance)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </Section>
+        </>
+      )}
       <Section
         title={t("whereItWent")}
         trailing={
@@ -420,11 +274,11 @@ export function YearReport() {
           </ButtonLink>
         }
       >
-        {spending.isPending ? (
+        {byCategory.isPending ? (
           <SkeletonList rows={4} bars label={t("loading")} />
-        ) : spendRows.length ? (
+        ) : spending.length ? (
           <List tiles id="report-category-spending">
-            {spendRows.slice(0, 6).map((row) => {
+            {spending.slice(0, 8).map((row) => {
               const category = categories.find((c) => c.id === row.key);
               return (
                 <Row
@@ -454,21 +308,13 @@ export function YearReport() {
         ) : (
           <Card>
             <EmptyState
-              symbol="plan"
+              symbol="reports"
               title={t("noSpending")}
               description={t("noSpendingHelp")}
             />
           </Card>
         )}
       </Section>
-      {sheet ? (
-        <EntitySheet
-          open
-          resource={sheet.resource}
-          entity={sheet.entity}
-          onClose={() => setSheet(undefined)}
-        />
-      ) : null}
     </Page>
   );
 }

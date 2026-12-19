@@ -37,6 +37,8 @@ export function TransactionRow({
       : transaction.creatorDisplayName || t("unknownUser");
   const subtitle = [
     transaction.counterparty ? name : "",
+    transaction.reversesTransactionId ? t("reversalRow") : "",
+    transaction.reversedByTransactionId ? t("reversedRow") : "",
     detail ?? "",
     transaction.note,
     showCreator ? creator : "",
@@ -51,8 +53,14 @@ export function TransactionRow({
       title={transaction.counterparty || name}
       {...(subtitle ? { subtitle } : {})}
       trailing={
-        <span className="row-amount money">
-          {income ? "+" : ""}
+        <span
+          className={`row-amount money ${transaction.reversedByTransactionId ? "is-reversed" : ""}`}
+        >
+          {(transaction.amount?.minorUnits ?? 0n) < 0n
+            ? "−"
+            : income
+              ? "+"
+              : ""}
           {amount(transaction.amount?.minorUnits ?? 0n)}
         </span>
       }

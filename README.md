@@ -105,10 +105,12 @@ Migrations run automatically at startup and are checksum-protected. Never edit a
 ## How the app works
 
 - Transactions, budgets, recurring commitments, and what-if plans each retain their own currency.
-- The green + beside the tab bar adds a transaction from any screen; the same sheet edits one.
+- Five tabs: Summary, Transactions, Budgets, Plan (forecast, what-ifs, repeating costs) and Reports (the year looked back on, month by month and by category).
+- The green + beside the tab bar adds a transaction from any screen. Amounts are always positive; income and spending are told apart by kind.
+- Transactions are a ledger: once saved, what happened never changes and nothing is deleted. Category, note and Count in Budget can still change. Reverse adds a linked negative entry, so the two cancel out; only the app writes negative amounts, and only this way.
 - Reports show one selected currency at a time; values in different currencies are never added together.
 - CSV imports validate and preview data before an atomic confirmation. Repeating the same import is safe.
-- Settings include language, currency, timezone, light/dark/system appearance and import defaults, and save as you change them.
+- Settings save as you change them. Your language, appearance and date format are yours in every account; currency, number format, timezone, first day of week and import defaults belong to the account and are shared with its members.
 
 ## Project layout
 

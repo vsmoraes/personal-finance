@@ -201,8 +201,6 @@ export async function buildApp(
     financeFor(accounts.membership(request));
   registerRoutes(app, finance, {
     get: (request) => auth.user(request).language,
-    set: (request, language) =>
-      database.directory.setLanguage(auth.userId(request), language),
   });
   // Assistant connectors (Claude, ChatGPT): OAuth sign-in plus an MCP endpoint.
   const oauth = registerOAuth(app, {

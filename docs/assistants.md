@@ -19,9 +19,9 @@ Assistants can do everything the app does except change Settings. Each area's to
 | ------------- | ----------------------------- | ------ | ---------------------------------------------------------------------------------------------- |
 | Transactions  | `search_transactions`         | read   | Filter by text, dates, category, type and amount; newest matches plus totals                   |
 |               | `add_transaction`             | write  | Records an expense or income; optional `idempotency_key` makes retries safe                    |
-|               | `update_transaction`          | write  | Changes amount, category, merchant, date, note or budget inclusion                             |
+|               | `update_transaction`          | write  | Changes category, note or budget inclusion; amount, merchant and date are permanent            |
 |               | `recategorize_transactions`   | write  | Moves up to 1000 transactions to a category                                                    |
-|               | `delete_transaction`          | write  | Deletes one transaction, or several together with `ids`                                        |
+|               | `reverse_transaction`         | write  | Cancels transactions with negative entries; nothing is ever deleted                            |
 | Categories    | `list_categories`             | read   | Categories with default monthly budgets and IDs; optionally archived ones                      |
 |               | `save_category`               | write  | Creates or updates: name, type, budgeted, default monthly budget, colour, symbol, archived     |
 |               | `delete_category`             | write  | Archives a category (past transactions keep it)                                                |

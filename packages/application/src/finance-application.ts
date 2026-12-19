@@ -69,7 +69,19 @@ export class FinanceApplication implements FinanceUseCases {
     return this.store.atomic(async () => {
       const old = await this.store.settings();
       assert(s.version === old.version, "CONFLICT", 409);
-      assert(["en", "es", "pt-BR"].includes(s.language));
+      // Language, theme and date format are each person's own and saved with
+      // their preferences; the account keeps whatever it had.
+      s.language = old.language;
+      s.theme = old.theme;
+      s.dateFormat = old.dateFormat || "yyyy-MM-dd";
+      s.customMode = old.customMode;
+      if (s.locale) {
+        try {
+          s.locale = Intl.getCanonicalLocales(s.locale)[0] ?? "";
+        } catch {
+          throw new DomainError("INVALID_LOCALE");
+        }
+      }
       digits(s.defaultCurrency);
       s.baseCurrency = "";
       digits(s.importCurrency);
@@ -85,13 +97,9 @@ export class FinanceApplication implements FinanceUseCases {
           s.reportYear <= 9999,
       );
       assert(
-        ["light", "dark", "custom", "purple", "system"].includes(s.theme) &&
-          ["light", "dark"].includes(s.customMode || "light") &&
-          ["yyyy-MM-dd", "dd/MM/yyyy", "MM/dd/yyyy"].includes(s.dateFormat) &&
-          ["yyyy-MM-dd", "dd/MM/yyyy", "MM/dd/yyyy"].includes(
-            s.importDateFormat,
-          ) &&
-          [".", ","].includes(s.importDecimalSeparator),
+        ["yyyy-MM-dd", "dd/MM/yyyy", "MM/dd/yyyy"].includes(
+          s.importDateFormat,
+        ) && [".", ","].includes(s.importDecimalSeparator),
       );
       s.version++;
       await this.store.saveSettings(s, old.version);
@@ -144,10 +152,23 @@ export class FinanceApplication implements FinanceUseCases {
       return saved;
     });
   }
+  /**
+   * Transactions are a ledger: what happened (amount, date, kind, payee) is
+   * permanent. Only how it is classified can change: its category, its note,
+   * and whether it counts toward budgets.
+   */
   updateTransaction(id: string, input: p.Transaction): Promise<p.Transaction> {
     return this.store.atomic(async () => {
       const previous = await this.get("transactions", id);
       assert(input.version === previous.version, "CONFLICT", 409);
+      assert(
+        input.type === previous.type &&
+          input.counterparty === previous.counterparty &&
+          dateString(input.date) === dateString(previous.date) &&
+          input.amount?.minorUnits === previous.amount?.minorUnits &&
+          input.amount?.currencyCode === previous.amount?.currencyCode,
+        "TRANSACTION_PERMANENT",
+      );
       const transaction = await this.service.normalizeTransaction(
         input,
         previous,
@@ -178,20 +199,61 @@ export class FinanceApplication implements FinanceUseCases {
       }
     });
   }
-  /** Deletes many transactions in one step; any version mismatch cancels all. */
-  deleteTransactions(input: p.BulkDeleteRequest): Promise<number> {
+  /**
+   * Cancels transactions the ledger way: each gets a new entry for the
+   * negative amount, on the same date and in the same category, so the two
+   * add up to nothing in every total. Nothing is deleted. A transaction can
+   * be reversed once, and a reversal cannot itself be reversed. Any version
+   * mismatch cancels the whole request.
+   */
+  reverseTransactions(
+    input: p.ReverseTransactionsRequest,
+  ): Promise<p.Transaction[]> {
     return this.store.atomic(async () => {
       assert(input.transactions.length > 0 && input.transactions.length <= 500);
+      assert(input.note.length <= 4000);
       const ids = new Set<string>();
+      const reversals: p.Transaction[] = [];
       for (const { id, version } of input.transactions) {
         assert(!ids.has(id));
         ids.add(id);
-        const old = await this.get("transactions", id);
-        assert(old.version === version, "CONFLICT", 409);
-        await this.store.repositories.transactions.remove(id, version);
-        await this.store.audit("transactions", "delete", id);
+        const original = await this.get("transactions", id);
+        assert(original.version === version, "CONFLICT", 409);
+        assert(!original.reversesTransactionId, "IS_REVERSAL");
+        assert(!original.reversedByTransactionId, "ALREADY_REVERSED", 409);
+        const reversal = create(p.TransactionSchema, {
+          id: this.runtime.id(),
+          ...(original.date ? { date: original.date } : {}),
+          type: original.type,
+          categoryId: original.categoryId,
+          amount: {
+            minorUnits: -(original.amount?.minorUnits ?? 0n),
+            currencyCode: original.amount?.currencyCode ?? "",
+          },
+          counterparty: original.counterparty,
+          note: input.note.trim(),
+          includeInBudget: original.includeInBudget,
+          categorizationSource: original.categorizationSource,
+          ruleId: original.ruleId,
+          reversesTransactionId: original.id,
+          createdAt: this.runtime.now(),
+          updatedAt: this.runtime.now(),
+          version: 1,
+        });
+        await this.store.repositories.transactions.save(reversal);
+        await this.store.audit("transaction", "reverse", reversal.id);
+        await this.store.repositories.transactions.save(
+          create(p.TransactionSchema, {
+            ...original,
+            reversedByTransactionId: reversal.id,
+            version: original.version + 1,
+            updatedAt: this.runtime.now(),
+          }),
+          original.version,
+        );
+        reversals.push(await this.service.transaction(reversal.id));
       }
-      return ids.size;
+      return reversals;
     });
   }
   previewRules(input: p.BulkRequest): Promise<p.RulePreviewResponse> {

@@ -203,6 +203,12 @@ export function toolkit(
     ),
     merchant: transaction.counterparty,
     note: transaction.note,
+    ...(transaction.reversesTransactionId
+      ? { reverses: transaction.reversesTransactionId }
+      : {}),
+    ...(transaction.reversedByTransactionId
+      ? { reversedBy: transaction.reversedByTransactionId }
+      : {}),
   });
   // Loose schemas: values are checked in the tool, so a slip comes back as a
   // sentence instead of a protocol validation error.

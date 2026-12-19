@@ -171,3 +171,114 @@
   width: 32px;
   height: 32px;
 }
+
+/* Reports: four figures in two rows. */
+.figure-grid.is-two-by-two {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 16px;
+}
+
+/* A real table for month-by-month figures; scrolls sideways on narrow screens. */
+.table-card {
+  padding: 0;
+  overflow-x: auto;
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.data-table th,
+.data-table td {
+  padding: 11px 16px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 0.5px solid var(--separator);
+}
+.data-table thead th {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--label-secondary);
+}
+.data-table th[scope="row"] {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  font-weight: 400;
+  background: var(--surface);
+}
+.data-table thead th:first-child {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  background: var(--surface);
+}
+.data-table tfoot th,
+.data-table tfoot td {
+  font-weight: 600;
+  border-bottom: 0;
+}
+.data-table .is-alert {
+  color: var(--alert-text);
+}
+.data-table .secondary {
+  color: var(--label-secondary);
+}
+
+/* Ledger: a reversed transaction's amount is struck through. */
+.row-amount.is-reversed {
+  color: var(--label-secondary);
+  text-decoration: line-through;
+}
+
+/* The top of a saved transaction. */
+.detail-hero {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+}
+.detail-hero > span {
+  display: inline-flex;
+  align-items: baseline;
+}
+.detail-sign {
+  font-weight: 700;
+}
+
+/* Five tabs and the add button fit a phone without cutting a label short. */
+@media (max-width: 440px) {
+  .tab-bar {
+    gap: 8px;
+    width: calc(100% - 20px);
+  }
+  .tab-bar .icon-button.is-big {
+    width: 56px;
+    height: 56px;
+    flex: none;
+    align-self: center;
+  }
+  .tab-bar-tabs {
+    padding: 3px;
+  }
+  .tab span {
+    font-size: 9.5px;
+    letter-spacing: -0.15px;
+  }
+}
+@media (max-width: 350px) {
+  .tab span {
+    font-size: 8px;
+    letter-spacing: -0.3px;
+  }
+  .tab-bar {
+    gap: 6px;
+    width: calc(100% - 12px);
+  }
+}
+.data-table th,
+.data-table td {
+  padding: 11px 12px;
+}

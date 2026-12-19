@@ -51,7 +51,6 @@ function query(request: FastifyRequest): Record<string, JsonValue> {
 /** Language belongs to the person; every other setting to the account. */
 export type LanguagePreference = {
   get(request: FastifyRequest): string;
-  set(request: FastifyRequest, language: string): Promise<void>;
 };
 export function registerRoutes(
   app: FastifyInstance,
@@ -289,12 +288,12 @@ export function registerRoutes(
     return toJson(p.SettingsSchema, settings);
   });
   app.patch("/api/v1/settings", async (request) => {
-    const input = decode(p.SettingsSchema, request.body);
-    const chosen = input.language;
-    // The account keeps no language of its own; validation still applies.
-    const saved = await finance(request).updateSettings(input);
-    await language.set(request, chosen);
-    saved.language = chosen;
+    // Account settings only: a person's language is saved with their
+    // preferences, so changing the account never changes anyone's language.
+    const saved = await finance(request).updateSettings(
+      decode(p.SettingsSchema, request.body),
+    );
+    saved.language = language.get(request);
     return toJson(p.SettingsSchema, saved);
   });
   app.get("/api/v1/transactions", async (request) => {
@@ -338,25 +337,24 @@ export function registerRoutes(
       ),
     ),
   );
-  app.delete("/api/v1/transactions/:id", async (request, reply) => {
-    await finance(request).remove(
-      "transactions",
-      param(request, "id"),
-      Number(request.headers["if-match"]),
-    );
-    return reply.code(204).send();
-  });
   app.post("/api/v1/transactions/bulk", async (request) => {
     await finance(request).recategorize(
       decode(p.BulkRequestSchema, request.body),
     );
     return {};
   });
-  app.post("/api/v1/transactions/bulk-delete", async (request) => ({
-    deleted: await finance(request).deleteTransactions(
-      decode(p.BulkDeleteRequestSchema, request.body),
+  app.post("/api/v1/transactions/reverse", async (request, reply) =>
+    reply.code(201).send(
+      toJson(
+        p.FinanceResponseSchema,
+        create(p.FinanceResponseSchema, {
+          transactions: await finance(request).reverseTransactions(
+            decode(p.ReverseTransactionsRequestSchema, request.body),
+          ),
+        }),
+      ),
     ),
-  }));
+  );
   app.post("/api/v1/categorization-rules/preview", async (request) =>
     toJson(
       p.RulePreviewResponseSchema,

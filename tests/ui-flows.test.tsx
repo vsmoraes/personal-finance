@@ -34,13 +34,14 @@ import { Budgets } from "../apps/web/src/features/budgets.js";
 import { Configuration } from "../apps/web/src/features/configuration.js";
 import { Connections } from "../apps/web/src/features/connections.js";
 import { Imports } from "../apps/web/src/features/imports.js";
-import { Overview } from "../apps/web/src/features/overview.js";
+import { PlanPage } from "../apps/web/src/features/plan.js";
 import {
   CategoryReport,
-  YearReport,
+  ReportsPage,
 } from "../apps/web/src/features/reports.js";
 import { SettingsPage } from "../apps/web/src/features/settings.js";
 import { AccountButton, EntryContext } from "../apps/web/src/features/shell.js";
+import { Summary } from "../apps/web/src/features/summary.js";
 import { Transactions } from "../apps/web/src/features/transactions.js";
 import i18n from "../apps/web/src/i18n.js";
 import { AccountProvider } from "../apps/web/src/shared/accounts.js";
@@ -264,11 +265,11 @@ it("shows what is left to spend, the pace, and covers an overspent category for 
   await budget("dining", "10000", thisMonth);
   await spend("groceries", "12000");
   await spend("dining", "15000");
-  show(page(<Overview />));
+  show(page(<Summary />));
   // While the month loads, the hero is a skeleton, not a spinner.
   expect(screen.getAllByRole("status")[0]).toHaveAttribute("aria-busy", "true");
   expect(await screen.findByText("Left to Spend")).toBeVisible();
-  expect(byId("overview-left")).toHaveTextContent("330.00");
+  expect(byId("summary-left")).toHaveTextContent("330.00");
   expect(
     screen.getByRole("img", {
       name: /Spending this month: €270\.00 of a €600\.00 budget/,
@@ -354,7 +355,7 @@ it("searches, filters and opens transactions, totalling every match", async () =
   );
 });
 
-it("adds, edits and deletes a transaction through the sheet in the full app", async () => {
+it("adds a transaction, changes its category, and reverses it instead of deleting", async () => {
   show(
     <MemoryRouter initialEntries={["/transactions"]}>
       <App />
@@ -369,33 +370,69 @@ it("adds, edits and deletes a transaction through the sheet in the full app", as
   fireEvent.change(within(sheet).getByLabelText("Amount"), {
     target: { value: "12,34" },
   });
-  fireEvent.click(
-    await within(sheet).findByRole("button", { name: /Groceries/ }),
+  await waitFor(() =>
+    expect(
+      (byId("categoryId") as HTMLSelectElement).options.length,
+    ).toBeGreaterThan(1),
   );
+  choose("categoryId", "Groceries");
   fireEvent.change(within(sheet).getByLabelText("Merchant or payer"), {
     target: { value: "Corner shop" },
   });
   fireEvent.click(byId("transaction-form-create"));
   await screen.findByText("Transaction added");
   fireEvent.click(await screen.findByText("Corner shop"));
-  const edit = await screen.findByRole("dialog", { name: "Edit Transaction" });
-  expect(within(edit).getByLabelText("Amount")).toHaveValue("12.34");
-  fireEvent.change(within(edit).getByLabelText("Amount"), {
-    target: { value: "20" },
-  });
+  const detail = await screen.findByRole("dialog", { name: "Transaction" });
+  // The amount is shown, never offered for editing.
+  expect(within(detail).queryByLabelText("Amount")).toBeNull();
+  expect(byId("transaction-detail-amount")).toHaveTextContent("12.34");
+  choose("categoryId", "Dining");
   fireEvent.click(byId("transaction-form-save"));
   await screen.findByText("Transaction saved");
-  await screen.findByText("20.00");
-  fireEvent.click(screen.getByText("Corner shop"));
+  fireEvent.click(await screen.findByText("Corner shop"));
   fireEvent.click(
-    await screen.findByRole("button", { name: "Delete Transaction" }),
+    await screen.findByRole("button", { name: "Reverse Transaction" }),
   );
   const alert = await screen.findByRole("alertdialog", {
-    name: "Delete Transaction?",
+    name: "Reverse Transaction?",
   });
-  fireEvent.click(within(alert).getByRole("button", { name: "Delete" }));
-  await screen.findByText("Transaction deleted");
-  await screen.findByText("No Transactions Yet");
+  fireEvent.click(within(alert).getByRole("button", { name: "Reverse" }));
+  await screen.findByText("Transaction reversed");
+  // Both entries stay in the history and cancel each other out.
+  await waitFor(() =>
+    expect(document.querySelectorAll('[id^="transaction-row-"]')).toHaveLength(
+      2,
+    ),
+  );
+  expect(await screen.findByText(/Reversal/)).toBeVisible();
+  expect(byId("transactions-total-net")).toHaveTextContent("2 transactions");
+  expect(byId("transactions-total-expenses")).toHaveTextContent("€0.00");
+});
+
+it("reports the year: totals, charts, a month table and categories", async () => {
+  await budget("groceries", "10000", thisMonth);
+  await spend("groceries", "12000");
+  show(page(<ReportsPage />, "/reports"));
+  await waitFor(() =>
+    expect(byId("reports-expenses")).toHaveTextContent("€120.00"),
+  );
+  expect(
+    screen.getByRole("img", { name: /Money in and spending for each month/ }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("img", { name: /Net saved each month/ }),
+  ).toBeVisible();
+  const table = screen.getByRole("table");
+  const row = within(table).getByRole("row", {
+    name: new RegExp(
+      new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" }).format(
+        new Date(`${thisMonth}-15T12:00:00Z`),
+      ),
+    ),
+  });
+  expect(row).toHaveTextContent("120.00");
+  expect(row).toHaveTextContent("20.00 over");
+  expect(byId("report-category-spending")).toHaveTextContent("Groceries");
 });
 
 it("creates a budget, rejects a duplicate, and copies to next month", async () => {
@@ -449,7 +486,7 @@ it("turns a what-if on and shows the year with and without it", async () => {
       ],
     },
   });
-  show(page(<YearReport />, `/plan?year=${next}`));
+  show(page(<PlanPage />, `/plan?year=${next}`));
   const row = await screen.findByText("New Car");
   const item = row.closest(".row") as HTMLElement;
   expect(await within(item).findByText("−1,200.00")).toBeVisible();
@@ -466,8 +503,6 @@ it("turns a what-if on and shows the year with and without it", async () => {
       name: `Savings through ${next}, month by month.`,
     }),
   ).toHaveTextContent("New Car");
-  fireEvent.click(byId("report-months-toggle"));
-  expect(byId("report-month-table").querySelectorAll(".row")).toHaveLength(12);
 });
 
 it("switches the category report between months", async () => {
@@ -543,20 +578,37 @@ it("tries rules on existing transactions before applying them", async () => {
   await screen.findByText("Rules applied to 1 transaction");
 });
 
-it("saves each setting as it changes and translates the app", async () => {
+it("keeps your own settings apart from the account's, saving each as it changes", async () => {
   show(page(<SettingsPage />, "/settings"));
   await screen.findByRole("heading", { name: "Settings" });
   expect(screen.getByRole("link", { name: /Categories/ })).toHaveAttribute(
     "href",
     "/categories",
   );
+  // Yours: appearance, language and date format.
   fireEvent.click(await screen.findByRole("radio", { name: "Dark" }));
   await screen.findByText("Saved");
+  choose("dateFormat", "14/03/2026");
+  await waitFor(async () => {
+    const preferences = JSON.parse(
+      (await authenticatedInject({ url: "/api/v1/preferences" })).body,
+    ) as { theme: string; dateFormat: string };
+    expect(preferences).toMatchObject({
+      theme: "dark",
+      dateFormat: "dd/MM/yyyy",
+    });
+  });
+  // The account's: currency and number format, shared with its members.
+  expect(
+    await screen.findByRole("region", { name: "Personal Account" }),
+  ).toBeVisible();
+  await waitFor(() => expect(byId("locale")).toBeEnabled());
+  fireEvent.change(byId("locale"), { target: { value: "pt-BR" } });
   await waitFor(async () => {
     const settings = JSON.parse(
       (await authenticatedInject({ url: "/api/v1/settings" })).body,
-    ) as { theme: string };
-    expect(settings.theme).toBe("dark");
+    ) as { locale: string };
+    expect(settings.locale).toBe("pt-BR");
   });
   choose("language", "Español");
   await screen.findByRole(
@@ -646,7 +698,8 @@ it("uploads, maps, previews and confirms an atomic CSV import", async () => {
 it("shows errors with Try again when screens cannot load", async () => {
   server.use(http.get("*/api/v1/*", () => HttpResponse.error()));
   for (const component of [
-    <YearReport key="report" />,
+    <PlanPage key="plan" />,
+    <ReportsPage key="reports" />,
     <Transactions key="history" />,
     <SettingsPage key="settings" />,
     <Configuration key="config" resource="categories" />,

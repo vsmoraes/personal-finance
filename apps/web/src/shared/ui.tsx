@@ -71,7 +71,7 @@ export function NotFound() {
           to="/"
           style={{ marginTop: 16 }}
         >
-          {t("backToOverview")}
+          {t("backToSummary")}
         </ButtonLink>
       </Card>
     </Page>

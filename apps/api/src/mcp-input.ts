@@ -75,7 +75,7 @@ function decimalText(value: number | string | undefined, field: string) {
   }
   if (text.startsWith("-"))
     return problem(
-      `The ${field} must be more than zero. For money coming in, use an income category instead of a negative number.`,
+      `The ${field} must be more than zero. For money coming in, use an income category. To cancel a transaction, reverse it with reverse_transaction.`,
     );
   if (!/^\d+(\.\d+)?$/.test(text))
     return problem(

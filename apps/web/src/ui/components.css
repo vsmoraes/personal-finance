@@ -682,35 +682,6 @@ a.row:active {
   padding: 0;
   color: var(--label-tertiary);
 }
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px 0 12px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--fill);
-  font-size: 15px;
-  letter-spacing: -0.23px;
-}
-.chip {
-  color: var(--label);
-  cursor: pointer;
-  padding-left: 4px;
-}
-.chip[aria-pressed="true"] {
-  background: var(--action-tint);
-  color: var(--action-text);
-  font-weight: 600;
-  box-shadow: inset 0 0 0 1.5px var(--action);
-}
-.chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
 .capsule-input {
   height: 34px;
   padding: 0 12px;

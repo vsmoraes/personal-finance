@@ -64,7 +64,7 @@ export async function currentSession(): Promise<{ user: AuthUser }> {
   return { user: user as AuthUser };
 }
 
-/** Where to go after signing in: a same-origin path from ?next=, or the Overview. */
+/** Where to go after signing in: a same-origin path from ?next=, or Summary. */
 export function safeNext(): string {
   const next = new URLSearchParams(window.location.search).get("next") ?? "";
   return next.startsWith("/") &&

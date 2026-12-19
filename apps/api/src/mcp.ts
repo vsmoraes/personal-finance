@@ -593,11 +593,11 @@ export function financeServer(
     );
 
     server.registerTool(
-      "delete_transaction",
+      "reverse_transaction",
       {
-        title: "Delete transaction",
+        title: "Reverse transactions",
         description:
-          "Deletes one transaction by ID, or several at once with ids, for example to undo a mistaken entry or remove a duplicated import. Several are deleted together or not at all. Confirm with the user first.",
+          "Cancels one transaction by ID, or several with ids, for example a mistaken entry or a duplicated import. Transactions are a ledger and are never deleted: each gets a new entry for the negative amount on the same date and in the same category, so the two add up to nothing. Several are reversed together or not at all. A transaction can be reversed once. Confirm with the user first.",
         inputSchema: {
           id: z
             .string()
@@ -606,65 +606,74 @@ export function financeServer(
           ids: z
             .array(z.string())
             .optional()
-            .describe("Several transaction IDs to delete together, up to 500."),
+            .describe(
+              "Several transaction IDs to reverse together, up to 500.",
+            ),
+          note: z
+            .string()
+            .optional()
+            .describe("Why, saved on the reversing entries."),
         },
         annotations: {
           readOnlyHint: false,
-          destructiveHint: true,
-          idempotentHint: true,
+          destructiveHint: false,
+          idempotentHint: false,
           openWorldHint: false,
         },
       },
       (input) =>
         writes(async () => {
           const many = [
-            ...new Set((input.ids ?? []).map((v) => v.trim()).filter(Boolean)),
+            ...new Set(
+              [...(input.ids ?? []), input.id ?? ""]
+                .map((v) => v.trim())
+                .filter(Boolean),
+            ),
           ];
-          if (many.length) {
-            if (input.id?.trim() && !many.includes(input.id.trim()))
-              many.push(input.id.trim());
-            if (many.length > 500)
-              return failure(
-                "Delete at most 500 transactions at a time. Nothing was deleted.",
-              );
-            const { categories, show } = await context();
-            const found = [];
-            for (const one of many)
-              found.push(
-                await kit.requireRecord(
-                  "transactions",
-                  one,
-                  "search_transactions",
-                ),
-              );
-            const count = await finance.deleteTransactions(
-              create(p.BulkDeleteRequestSchema, {
-                transactions: found.map((t) => ({
-                  id: t.id,
-                  version: t.version,
-                })),
-              }),
-            );
-            const removed = found.map((t) => describe(t, categories, show));
-            return result(
-              `Deleted ${count} transaction${count === 1 ? "" : "s"}.`,
-              { deleted: count, transactions: removed },
-            );
-          }
-          const id = (input.id ?? "").trim();
-          if (!id || id.length > 200)
+          if (!many.length)
             return failure(
-              "Give the ID of the transaction to delete. Use search_transactions to find it. Nothing was deleted.",
+              "Give the ID of the transaction to reverse. Use search_transactions to find it. Nothing was changed.",
+            );
+          if (many.length > 500)
+            return failure(
+              "Reverse at most 500 transactions at a time. Nothing was changed.",
             );
           const { categories, show } = await context();
-          const transaction = await finance.get("transactions", id);
-          await finance.remove("transactions", id, transaction.version);
-          const removed = describe(transaction, categories, show);
-          return result(
-            `Deleted ${removed.type} of ${removed.amount}${removed.merchant ? ` at ${removed.merchant}` : ""} on ${removed.date}.`,
-            { transaction: removed },
+          const found = [];
+          for (const one of many) {
+            const record = await kit.requireRecord(
+              "transactions",
+              one,
+              "search_transactions",
+            );
+            if (record.reversesTransactionId)
+              return failure(
+                `${one} is itself a reversal, so it cannot be reversed. Nothing was changed.`,
+              );
+            if (record.reversedByTransactionId)
+              return failure(
+                `${one} was already reversed by ${record.reversedByTransactionId}. Nothing was changed.`,
+              );
+            found.push(record);
+          }
+          const reversals = await finance.reverseTransactions(
+            create(p.ReverseTransactionsRequestSchema, {
+              transactions: found.map((t) => ({
+                id: t.id,
+                version: t.version,
+              })),
+              note: textInput(input.note ?? "", "note", 4000),
+            }),
           );
-        }, "Nothing was deleted."),
+          const added = reversals.map((t) => describe(t, categories, show));
+          const count = added.length;
+          return result(
+            count === 1
+              ? `Reversed ${describe(found[0] ?? reversals[0]!, categories, show).amount} on ${added[0]?.date}: added ${added[0]?.amount} (id ${added[0]?.id}), so the two cancel out.`
+              : `Reversed ${count} transactions; each now has a matching negative entry.`,
+            { reversals: added },
+          );
+        }, "Nothing was changed."),
     );
   }
   server.registerTool(
@@ -672,19 +681,13 @@ export function financeServer(
     {
       title: "Update a transaction",
       description:
-        "Changes a transaction found with search_transactions: amount, category, merchant, date, note or whether it counts toward the budget. Only the fields given change. Confirm the change with the user first.",
+        "Changes how a transaction found with search_transactions is classified: its category, its note, or whether it counts toward the budget. Transactions are a ledger, so the amount, merchant and date are permanent; to correct one of those, reverse the transaction with reverse_transaction and add a corrected one. Only the fields given change. Confirm the change with the user first.",
       inputSchema: {
         id: z
           .string()
           .optional()
           .describe("The transaction ID, from search_transactions."),
-        amount: z
-          .union([z.number(), z.string()])
-          .optional()
-          .describe("New amount in the user's currency."),
         category: z.string().optional().describe("New category ID or name."),
-        merchant: z.string().optional(),
-        date: z.string().optional().describe("New date, YYYY-MM-DD."),
         note: z.string().optional(),
         include_in_budget: z.union([z.boolean(), z.string()]).optional(),
       },
@@ -697,7 +700,7 @@ export function financeServer(
     },
     (input) =>
       writes(async () => {
-        const { categories, currency, today, show } = await context();
+        const { categories, show } = await context();
         const old = await kit.requireRecord(
           "transactions",
           input.id,
@@ -708,20 +711,12 @@ export function financeServer(
           const category = kit.requireCategory(categories, input.category, {
             active: true,
           });
+          if (category.type !== old.type)
+            return failure(
+              `${category.name} is for ${category.type === p.TransactionType.INCOME ? "income" : "expenses"}, and this transaction is ${old.type === p.TransactionType.INCOME ? "income" : "an expense"}. Pick a category of the same kind. Nothing was changed.`,
+            );
           next.categoryId = category.id;
-          next.type = category.type;
         }
-        if (input.amount !== undefined && input.amount !== "") {
-          // Same rule as adding: the amount is in the currency from Settings.
-          next.amount = money(
-            parseAmount(amountInput(input.amount, currency), currency),
-            currency,
-          );
-        }
-        const date = dayInput(input.date, today);
-        if (date) next.date = parseDate(date);
-        if (input.merchant !== undefined)
-          next.counterparty = textInput(input.merchant, "merchant", 250);
         if (input.note !== undefined)
           next.note = textInput(input.note, "note", 4000);
         const budget = booleanInput(input.include_in_budget);
@@ -729,9 +724,7 @@ export function financeServer(
         const saved = await finance.updateTransaction(old.id, next);
         const before = describe(old, categories, show);
         const after = describe(saved, categories, show);
-        const changed = (
-          ["amount", "category", "merchant", "date", "note"] as const
-        )
+        const changed = (["category", "note"] as const)
           .filter((key) => before[key] !== after[key])
           .map(
             (key) =>

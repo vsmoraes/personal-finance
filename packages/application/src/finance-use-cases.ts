@@ -28,7 +28,9 @@ export interface FinanceUseCases {
   createTransaction(input: p.Transaction, key: string): Promise<p.Transaction>;
   updateTransaction(id: string, input: p.Transaction): Promise<p.Transaction>;
   recategorize(input: p.BulkRequest): Promise<void>;
-  deleteTransactions(input: p.BulkDeleteRequest): Promise<number>;
+  reverseTransactions(
+    input: p.ReverseTransactionsRequest,
+  ): Promise<p.Transaction[]>;
   previewRules(input: p.BulkRequest): Promise<p.RulePreviewResponse>;
   putBudget(year: string, month: string, input: p.Budget): Promise<p.Budget>;
   copyBudgets(input: p.BudgetCopyRequest): Promise<void>;

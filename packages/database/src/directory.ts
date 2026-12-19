@@ -15,6 +15,10 @@ export type AuthUser = {
   pictureUrl: string;
   email: string;
   language: string;
+  /** system, light or dark; empty until chosen. */
+  theme: string;
+  /** A date pattern such as dd/MM/yyyy; empty follows the language. */
+  dateFormat: string;
 };
 export type GoogleProfile = {
   sub: string;
@@ -66,6 +70,8 @@ const toUser = (row: Row): AuthUser => ({
   pictureUrl: text(row["picture_url"]),
   email: text(row["email"]),
   language: text(row["language"]),
+  theme: text(row["theme"]),
+  dateFormat: text(row["date_format"]),
 });
 function constraint(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
@@ -78,7 +84,8 @@ function constraint(error: unknown): boolean {
  * issues the memberships an account connection requires.
  */
 export function createDirectory(engine: Engine) {
-  const userColumns = "id, display_name, picture_url, email, language";
+  const userColumns =
+    "id, display_name, picture_url, email, language, theme, date_format";
   async function one(sql: string, params: Params) {
     const [row] = await engine.all(sql, params);
     return row;
@@ -227,7 +234,7 @@ export function createDirectory(engine: Engine) {
     },
     async sessionUser(token: string): Promise<AuthUser | undefined> {
       const row = await one(
-        "SELECT users.id, users.display_name, users.picture_url, users.email, users.language FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?",
+        "SELECT users.id, users.display_name, users.picture_url, users.email, users.language, users.theme, users.date_format FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?",
         [hash(token), now()],
       );
       return row ? toUser(row) : undefined;
@@ -236,6 +243,21 @@ export function createDirectory(engine: Engine) {
       await engine.run("DELETE FROM sessions WHERE token_hash = ?", [
         hash(token),
       ]);
+    },
+    /** A person's own language, appearance and date format. */
+    async setPreferences(
+      userId: string,
+      preferences: { language: string; theme: string; dateFormat: string },
+    ) {
+      await engine.run(
+        "UPDATE users SET language = ?, theme = ?, date_format = ? WHERE id = ?",
+        [
+          preferences.language.slice(0, 16),
+          preferences.theme.slice(0, 16),
+          preferences.dateFormat.slice(0, 32),
+          userId,
+        ],
+      );
     },
     async setLanguage(userId: string, language: string) {
       await engine.run("UPDATE users SET language = ? WHERE id = ?", [

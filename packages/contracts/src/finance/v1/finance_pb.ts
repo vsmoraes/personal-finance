@@ -17,7 +17,7 @@ import type { Message } from "@bufbuild/protobuf";
 export const file_finance_v1_finance: GenFile =
   /*@__PURE__*/
   fileDesc(
-    "ChhmaW5hbmNlL3YxL2ZpbmFuY2UucHJvdG8SCmZpbmFuY2UudjEiUwoERGF0ZRIZCgR5ZWFyGAEgASgFQgu6SAgaBhiPTijsDhIYCgVtb250aBgCIAEoBUIJukgGGgQYDCgBEhYKA2RheRgDIAEoBUIJukgGGgQYHygBIkYKBU1vbmV5EhMKC21pbm9yX3VuaXRzGAEgASgDEigKDWN1cnJlbmN5X2NvZGUYAiABKAlCEbpIDnIMMgpeW0EtWl17M30kIpcCCghDYXRlZ29yeRIKCgJpZBgBIAEoCRIMCgRzbHVnGAIgASgJEgwKBG5hbWUYAyABKAkSDwoHYnVpbHRpbhgEIAEoCBIpCgR0eXBlGAUgASgOMhsuZmluYW5jZS52MS5UcmFuc2FjdGlvblR5cGUSDQoFY29sb3IYBiABKAkSDAoEaWNvbhgHIAEoCRIQCghhcmNoaXZlZBgIIAEoCBISCgpidWRnZXRhYmxlGAkgASgIEi4KDmRlZmF1bHRfYnVkZ2V0GAogASgLMhEuZmluYW5jZS52MS5Nb25leUgAiAEBEhAKCHBvc2l0aW9uGAsgASgFEg8KB3ZlcnNpb24YDCABKAVCEQoPX2RlZmF1bHRfYnVkZ2V0It0ECgtUcmFuc2FjdGlvbhIKCgJpZBgBIAEoCRImCgRkYXRlGAIgASgLMhAuZmluYW5jZS52MS5EYXRlQga6SAPIAQESKQoEdHlwZRgDIAEoDjIbLmZpbmFuY2UudjEuVHJhbnNhY3Rpb25UeXBlEhwKC2NhdGVnb3J5X2lkGAQgASgJQge6SARyAhABEikKBmFtb3VudBgFIAEoCzIRLmZpbmFuY2UudjEuTW9uZXlCBrpIA8gBARIqCgtiYXNlX2Ftb3VudBgGIAEoCzIRLmZpbmFuY2UudjEuTW9uZXlCAhgBEhkKDWV4Y2hhbmdlX3JhdGUYByABKAlCAhgBEh4KDGNvdW50ZXJwYXJ0eRgIIAEoCUIIukgFcgMY+gESFgoEbm90ZRgJIAEoCUIIukgFcgMYoB8SFQoNaW1wb3J0X3NvdXJjZRgKIAEoCRITCgtleHRlcm5hbF9pZBgLIAEoCRI/ChVjYXRlZ29yaXphdGlvbl9zb3VyY2UYDCABKA4yIC5maW5hbmNlLnYxLkNhdGVnb3JpemF0aW9uU291cmNlEg8KB3J1bGVfaWQYDSABKAkSGQoRaW5jbHVkZV9pbl9idWRnZXQYDiABKAgSEgoKY3JlYXRlZF9hdBgPIAEoCRISCgp1cGRhdGVkX2F0GBAgASgJEg8KB3ZlcnNpb24YESABKAUSGgoSY3JlYXRlZF9ieV91c2VyX2lkGBIgASgJEhwKFGNyZWF0b3JfZGlzcGxheV9uYW1lGBMgASgJEhsKE2NyZWF0b3JfcGljdHVyZV91cmwYFCABKAkihQEKBkJ1ZGdldBIKCgJpZBgBIAEoCRITCgtjYXRlZ29yeV9pZBgCIAEoCRITCgtzdGFydF9tb250aBgDIAEoCRIRCgllbmRfbW9udGgYBCABKAkSIQoGYW1vdW50GAUgASgLMhEuZmluYW5jZS52MS5Nb25leRIPCgd2ZXJzaW9uGAYgASgFIvoBChNSZWN1cnJpbmdDb21taXRtZW50EgoKAmlkGAEgASgJEhMKC2NhdGVnb3J5X2lkGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEiEKBmFtb3VudBgEIAEoCzIRLmZpbmFuY2UudjEuTW9uZXkSGQoNZXhjaGFuZ2VfcmF0ZRgFIAEoCUICGAESEwoLc3RhcnRfbW9udGgYBiABKAkSEQoJZW5kX21vbnRoGAcgASgJEhcKD2ludGVydmFsX21vbnRocxgIIAEoBRIdChVjb250cmlidXRlc190b19idWRnZXQYCSABKAgSDwoHdmVyc2lvbhgKIAEoBSLEAwoSQ2F0ZWdvcml6YXRpb25SdWxlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcHJpb3JpdHkYAyABKAUSDwoHZW5hYmxlZBgEIAEoCBIdChVjb3VudGVycGFydHlfY29udGFpbnMYBSABKAkSFQoNbm90ZV9jb250YWlucxgGIAEoCRIcCg9taW5fbWlub3JfdW5pdHMYByABKANIAIgBARIcCg9tYXhfbWlub3JfdW5pdHMYCCABKANIAYgBARIpCgR0eXBlGAkgASgOMhsuZmluYW5jZS52MS5UcmFuc2FjdGlvblR5cGUSFQoNY3VycmVuY3lfY29kZRgKIAEoCRITCgtjYXRlZ29yeV9pZBgLIAEoCRIeChFpbmNsdWRlX2luX2J1ZGdldBgMIAEoCEgCiAEBEhkKEWNvbnRpbnVlX21hdGNoaW5nGA0gASgIEg8KB3ZlcnNpb24YDiABKAUSHgoWaW1wb3J0X3NvdXJjZV9jb250YWlucxgPIAEoCUISChBfbWluX21pbm9yX3VuaXRzQhIKEF9tYXhfbWlub3JfdW5pdHNCFAoSX2luY2x1ZGVfaW5fYnVkZ2V0IloKCVJ1bGVNYXRjaBIWCg50cmFuc2FjdGlvbl9pZBgBIAEoCRIPCgdydWxlX2lkGAIgASgJEhMKC2NhdGVnb3J5X2lkGAMgASgJEg8KB3JlYXNvbnMYBCADKAkiiwEKDEV4Y2hhbmdlUmF0ZRIKCgJpZBgBIAEoCRIVCg1jdXJyZW5jeV9jb2RlGAIgASgJEhUKDWJhc2VfY3VycmVuY3kYAyABKAkSDAoEcmF0ZRgEIAEoCRIeCgRkYXRlGAUgASgLMhAuZmluYW5jZS52MS5EYXRlEg8KB3ZlcnNpb24YBiABKAU6AhgBIucDCghTZXR0aW5ncxIQCghsYW5ndWFnZRgBIAEoCRIZCg1iYXNlX2N1cnJlbmN5GAIgASgJQgIYARIQCgh0aW1lem9uZRgDIAEoCRIZChFmaXJzdF9kYXlfb2Zfd2VlaxgEIAEoBRITCgtkYXRlX2Zvcm1hdBgFIAEoCRITCgtyZXBvcnRfeWVhchgGIAEoBRINCgV0aGVtZRgHIAEoCRIXCg9pbXBvcnRfY3VycmVuY3kYCCABKAkSGgoSaW1wb3J0X2RhdGVfZm9ybWF0GAkgASgJEiAKGGltcG9ydF9kZWNpbWFsX3NlcGFyYXRvchgKIAEoCRIPCgd2ZXJzaW9uGAsgASgFEhgKEGRlZmF1bHRfY3VycmVuY3kYDCABKAkSGQoRY3VzdG9tX2JhY2tncm91bmQYDSABKAkSFgoOY3VzdG9tX3N1cmZhY2UYDiABKAkSFQoNY3VzdG9tX2FjY2VudBgPIAEoCRIfChdjdXN0b21fYWNjZW50X3NlY29uZGFyeRgQIAEoCRIdChVjdXN0b21fc2lkZWJhcl9hY2NlbnQYESABKAkSJwofY3VzdG9tX3NpZGViYXJfYWNjZW50X3NlY29uZGFyeRgSIAEoCRITCgtjdXN0b21fbW9kZRgTIAEoCSI8CgpQYWdpbmF0aW9uEgwKBHBhZ2UYASABKAUSEQoJcGFnZV9zaXplGAIgASgFEg0KBXRvdGFsGAMgASgFItcCCgtMaXN0UmVxdWVzdBIMCgRwYWdlGAEgASgFEhEKCXBhZ2Vfc2l6ZRgCIAEoBRIOCgZzZWFyY2gYAyABKAkSEgoKc3RhcnRfZGF0ZRgEIAEoCRIQCghlbmRfZGF0ZRgFIAEoCRIpCgR0eXBlGAYgASgOMhsuZmluYW5jZS52MS5UcmFuc2FjdGlvblR5cGUSEwoLY2F0ZWdvcnlfaWQYByABKAkSFQoNY3VycmVuY3lfY29kZRgIIAEoCRIUCgxjb3VudGVycGFydHkYCSABKAkSHAoPbWluX21pbm9yX3VuaXRzGAogASgDSACIAQESHAoPbWF4X21pbm9yX3VuaXRzGAsgASgDSAGIAQESDAoEc29ydBgMIAEoCRISCgpkZXNjZW5kaW5nGA0gASgIQhIKEF9taW5fbWlub3JfdW5pdHNCEgoQX21heF9taW5vcl91bml0cyLTAwoPRmluYW5jZVJlc3BvbnNlEi0KDHRyYW5zYWN0aW9ucxgBIAMoCzIXLmZpbmFuY2UudjEuVHJhbnNhY3Rpb24SKAoKY2F0ZWdvcmllcxgCIAMoCzIULmZpbmFuY2UudjEuQ2F0ZWdvcnkSIwoHYnVkZ2V0cxgDIAMoCzISLmZpbmFuY2UudjEuQnVkZ2V0EjQKC2NvbW1pdG1lbnRzGAQgAygLMh8uZmluYW5jZS52MS5SZWN1cnJpbmdDb21taXRtZW50Ei0KBXJ1bGVzGAUgAygLMh4uZmluYW5jZS52MS5DYXRlZ29yaXphdGlvblJ1bGUSNAoOZXhjaGFuZ2VfcmF0ZXMYBiADKAsyGC5maW5hbmNlLnYxLkV4Y2hhbmdlUmF0ZUICGAESJgoIc2V0dGluZ3MYByABKAsyFC5maW5hbmNlLnYxLlNldHRpbmdzEioKCnBhZ2luYXRpb24YCCABKAsyFi5maW5hbmNlLnYxLlBhZ2luYXRpb24SJwoJc2NlbmFyaW9zGAkgAygLMhQuZmluYW5jZS52MS5TY2VuYXJpbxIqCgZ0b3RhbHMYCiADKAsyGi5maW5hbmNlLnYxLkN1cnJlbmN5VG90YWxzIm0KDkN1cnJlbmN5VG90YWxzEhUKDWN1cnJlbmN5X2NvZGUYASABKAkSDgoGaW5jb21lGAIgASgDEhAKCGV4cGVuc2VzGAMgASgDEhMKC25ldF9zYXZpbmdzGAQgASgDEg0KBWNvdW50GAUgASgFImwKDVJlcG9ydFJlcXVlc3QSDAoEeWVhchgBIAEoBRINCgVtb250aBgCIAEoBRITCgtzY2VuYXJpb19pZBgDIAEoCRISCgphc19vZl9kYXRlGAQgASgJEhUKDWN1cnJlbmN5X2NvZGUYBSABKAki1AEKCVJlcG9ydFJvdxILCgNrZXkYASABKAkSDgoGaW5jb21lGAIgASgDEhAKCGV4cGVuc2VzGAMgASgDEhMKC25ldF9zYXZpbmdzGAQgASgDEhMKBmJ1ZGdldBgFIAEoA0gAiAEBEhUKCHZhcmlhbmNlGAYgASgDSAGIAQESFAoMc2F2aW5nc19yYXRlGAcgASgJEg4KBmFjdHVhbBgIIAEoCBIZChFidWRnZXRlZF9leHBlbnNlcxgJIAEoA0IJCgdfYnVkZ2V0QgsKCV92YXJpYW5jZSKIAgoOUmVwb3J0UmVzcG9uc2USIwoEcm93cxgBIAMoCzIVLmZpbmFuY2UudjEuUmVwb3J0Um93EiUKBnRvdGFscxgCIAEoCzIVLmZpbmFuY2UudjEuUmVwb3J0Um93EhUKDWN1cnJlbmN5X2NvZGUYAyABKAkSNAoTcmVjZW50X3RyYW5zYWN0aW9ucxgEIAMoCzIXLmZpbmFuY2UudjEuVHJhbnNhY3Rpb24SJwoIYmFzZWxpbmUYBSADKAsyFS5maW5hbmNlLnYxLlJlcG9ydFJvdxI0ChBzY2VuYXJpb19pbXBhY3RzGAYgAygLMhouZmluYW5jZS52MS5TY2VuYXJpb0ltcGFjdCJOCg5TY2VuYXJpb0ltcGFjdBITCgtzY2VuYXJpb19pZBgBIAEoCRITCgtuZXRfc2F2aW5ncxgCIAEoAxISCgpkaWZmZXJlbmNlGAMgASgDIm0KEFNjZW5hcmlvT3ZlcnJpZGUSDQoFbW9udGgYASABKAkSEwoLY2F0ZWdvcnlfaWQYAiABKAkSIQoGYW1vdW50GAMgASgLMhEuZmluYW5jZS52MS5Nb25leRISCgphZGRpdGlvbmFsGAQgASgIImYKCFNjZW5hcmlvEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSLwoJb3ZlcnJpZGVzGAMgAygLMhwuZmluYW5jZS52MS5TY2VuYXJpb092ZXJyaWRlEg8KB3ZlcnNpb24YBCABKAUiZAoLQnVsa1JlcXVlc3QSFwoPdHJhbnNhY3Rpb25faWRzGAEgAygJEhMKC2NhdGVnb3J5X2lkGAIgASgJEhgKEG92ZXJ3cml0ZV9tYW51YWwYAyABKAgSDQoFYXBwbHkYBCABKAgiPQoTUnVsZVByZXZpZXdSZXNwb25zZRImCgdtYXRjaGVzGAEgAygLMhUuZmluYW5jZS52MS5SdWxlTWF0Y2giagoRQnVkZ2V0Q29weVJlcXVlc3QSFAoMc291cmNlX21vbnRoGAEgASgJEhUKDXRhcmdldF9tb250aHMYAiADKAkSEwoLc291cmNlX3llYXIYAyABKAUSEwoLdGFyZ2V0X3llYXIYBCABKAUitAEKEUJ1ZGdldE1vdmVSZXF1ZXN0EjAKBW1vbnRoGAEgASgJQiG6SB5yHDIaXlswLTldezR9LSgwWzEtOV18MVswLTJdKSQSIQoQZnJvbV9jYXRlZ29yeV9pZBgCIAEoCUIHukgEcgIQARIfCg50b19jYXRlZ29yeV9pZBgDIAEoCUIHukgEcgIQARIpCgZhbW91bnQYBCABKAsyES5maW5hbmNlLnYxLk1vbmV5Qga6SAPIAQEiVgoRQnVsa0RlbGV0ZVJlcXVlc3QSQQoMdHJhbnNhY3Rpb25zGAEgAygLMh4uZmluYW5jZS52MS5UcmFuc2FjdGlvblZlcnNpb25CC7pICJIBBQgBEPQDIjoKElRyYW5zYWN0aW9uVmVyc2lvbhITCgJpZBgBIAEoCUIHukgEcgIQARIPCgd2ZXJzaW9uGAIgASgFIqoCCg1JbXBvcnRSZXF1ZXN0EhAKCGZpbGVuYW1lGAEgASgJEhYKDmNvbnRlbnRfYmFzZTY0GAIgASgJEg4KBnNvdXJjZRgDIAEoCRI3Cgdjb2x1bW5zGAQgAygLMiYuZmluYW5jZS52MS5JbXBvcnRSZXF1ZXN0LkNvbHVtbnNFbnRyeRITCgtkYXRlX2Zvcm1hdBgFIAEoCRIZChFkZWNpbWFsX3NlcGFyYXRvchgGIAEoCRIYChBkZWZhdWx0X2N1cnJlbmN5GAcgASgJEhkKDWV4Y2hhbmdlX3JhdGUYCCABKAlCAhgBEhEKCWRlbGltaXRlchgJIAEoCRouCgxDb2x1bW5zRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKGAQoJSW1wb3J0Um93EhIKCnJvd19udW1iZXIYASABKAUSLAoLdHJhbnNhY3Rpb24YAiABKAsyFy5maW5hbmNlLnYxLlRyYW5zYWN0aW9uEg4KBmVycm9ycxgDIAMoCRIRCglkdXBsaWNhdGUYBCABKAgSFAoMcnVsZV9yZWFzb25zGAUgAygJIsEBCg5JbXBvcnRSZXNwb25zZRIKCgJpZBgBIAEoCRIOCgZzdGF0dXMYAiABKAkSIwoEcm93cxgDIAMoCzIVLmZpbmFuY2UudjEuSW1wb3J0Um93EhAKCGltcG9ydGVkGAQgASgFEhIKCmR1cGxpY2F0ZXMYBSABKAUSEAoIZW5jb2RpbmcYBiABKAkSEQoJZGVsaW1pdGVyGAcgASgJEg8KB2hlYWRlcnMYCCADKAkSEgoKY3JlYXRlZF9hdBgJIAEoCSJoCgdQcm9ibGVtEgwKBHR5cGUYASABKAkSDQoFdGl0bGUYAiABKAkSDgoGc3RhdHVzGAMgASgFEgwKBGNvZGUYBCABKAkSEgoKcmVxdWVzdF9pZBgFIAEoCRIOCgZmaWVsZHMYBiADKAkqbgoPVHJhbnNhY3Rpb25UeXBlEiAKHFRSQU5TQUNUSU9OX1RZUEVfVU5TUEVDSUZJRUQQABIbChdUUkFOU0FDVElPTl9UWVBFX0lOQ09NRRABEhwKGFRSQU5TQUNUSU9OX1RZUEVfRVhQRU5TRRACKqEBChRDYXRlZ29yaXphdGlvblNvdXJjZRIlCiFDQVRFR09SSVpBVElPTl9TT1VSQ0VfVU5TUEVDSUZJRUQQABIgChxDQVRFR09SSVpBVElPTl9TT1VSQ0VfTUFOVUFMEAESIAocQ0FURUdPUklaQVRJT05fU09VUkNFX0lNUE9SVBACEh4KGkNBVEVHT1JJWkFUSU9OX1NPVVJDRV9SVUxFEANiBnByb3RvMw",
+    "ChhmaW5hbmNlL3YxL2ZpbmFuY2UucHJvdG8SCmZpbmFuY2UudjEiUwoERGF0ZRIZCgR5ZWFyGAEgASgFQgu6SAgaBhiPTijsDhIYCgVtb250aBgCIAEoBUIJukgGGgQYDCgBEhYKA2RheRgDIAEoBUIJukgGGgQYHygBIkYKBU1vbmV5EhMKC21pbm9yX3VuaXRzGAEgASgDEigKDWN1cnJlbmN5X2NvZGUYAiABKAlCEbpIDnIMMgpeW0EtWl17M30kIpcCCghDYXRlZ29yeRIKCgJpZBgBIAEoCRIMCgRzbHVnGAIgASgJEgwKBG5hbWUYAyABKAkSDwoHYnVpbHRpbhgEIAEoCBIpCgR0eXBlGAUgASgOMhsuZmluYW5jZS52MS5UcmFuc2FjdGlvblR5cGUSDQoFY29sb3IYBiABKAkSDAoEaWNvbhgHIAEoCRIQCghhcmNoaXZlZBgIIAEoCBISCgpidWRnZXRhYmxlGAkgASgIEi4KDmRlZmF1bHRfYnVkZ2V0GAogASgLMhEuZmluYW5jZS52MS5Nb25leUgAiAEBEhAKCHBvc2l0aW9uGAsgASgFEg8KB3ZlcnNpb24YDCABKAVCEQoPX2RlZmF1bHRfYnVkZ2V0IqIFCgtUcmFuc2FjdGlvbhIKCgJpZBgBIAEoCRImCgRkYXRlGAIgASgLMhAuZmluYW5jZS52MS5EYXRlQga6SAPIAQESKQoEdHlwZRgDIAEoDjIbLmZpbmFuY2UudjEuVHJhbnNhY3Rpb25UeXBlEhwKC2NhdGVnb3J5X2lkGAQgASgJQge6SARyAhABEikKBmFtb3VudBgFIAEoCzIRLmZpbmFuY2UudjEuTW9uZXlCBrpIA8gBARIqCgtiYXNlX2Ftb3VudBgGIAEoCzIRLmZpbmFuY2UudjEuTW9uZXlCAhgBEhkKDWV4Y2hhbmdlX3JhdGUYByABKAlCAhgBEh4KDGNvdW50ZXJwYXJ0eRgIIAEoCUIIukgFcgMY+gESFgoEbm90ZRgJIAEoCUIIukgFcgMYoB8SFQoNaW1wb3J0X3NvdXJjZRgKIAEoCRITCgtleHRlcm5hbF9pZBgLIAEoCRI/ChVjYXRlZ29yaXphdGlvbl9zb3VyY2UYDCABKA4yIC5maW5hbmNlLnYxLkNhdGVnb3JpemF0aW9uU291cmNlEg8KB3J1bGVfaWQYDSABKAkSGQoRaW5jbHVkZV9pbl9idWRnZXQYDiABKAgSEgoKY3JlYXRlZF9hdBgPIAEoCRISCgp1cGRhdGVkX2F0GBAgASgJEg8KB3ZlcnNpb24YESABKAUSGgoSY3JlYXRlZF9ieV91c2VyX2lkGBIgASgJEhwKFGNyZWF0b3JfZGlzcGxheV9uYW1lGBMgASgJEhsKE2NyZWF0b3JfcGljdHVyZV91cmwYFCABKAkSHwoXcmV2ZXJzZXNfdHJhbnNhY3Rpb25faWQYFSABKAkSIgoacmV2ZXJzZWRfYnlfdHJhbnNhY3Rpb25faWQYFiABKAkihQEKBkJ1ZGdldBIKCgJpZBgBIAEoCRITCgtjYXRlZ29yeV9pZBgCIAEoCRITCgtzdGFydF9tb250aBgDIAEoCRIRCgllbmRfbW9udGgYBCABKAkSIQoGYW1vdW50GAUgASgLMhEuZmluYW5jZS52MS5Nb25leRIPCgd2ZXJzaW9uGAYgASgFIvoBChNSZWN1cnJpbmdDb21taXRtZW50EgoKAmlkGAEgASgJEhMKC2NhdGVnb3J5X2lkGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEiEKBmFtb3VudBgEIAEoCzIRLmZpbmFuY2UudjEuTW9uZXkSGQoNZXhjaGFuZ2VfcmF0ZRgFIAEoCUICGAESEwoLc3RhcnRfbW9udGgYBiABKAkSEQoJZW5kX21vbnRoGAcgASgJEhcKD2ludGVydmFsX21vbnRocxgIIAEoBRIdChVjb250cmlidXRlc190b19idWRnZXQYCSABKAgSDwoHdmVyc2lvbhgKIAEoBSLEAwoSQ2F0ZWdvcml6YXRpb25SdWxlEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSEAoIcHJpb3JpdHkYAyABKAUSDwoHZW5hYmxlZBgEIAEoCBIdChVjb3VudGVycGFydHlfY29udGFpbnMYBSABKAkSFQoNbm90ZV9jb250YWlucxgGIAEoCRIcCg9taW5fbWlub3JfdW5pdHMYByABKANIAIgBARIcCg9tYXhfbWlub3JfdW5pdHMYCCABKANIAYgBARIpCgR0eXBlGAkgASgOMhsuZmluYW5jZS52MS5UcmFuc2FjdGlvblR5cGUSFQoNY3VycmVuY3lfY29kZRgKIAEoCRITCgtjYXRlZ29yeV9pZBgLIAEoCRIeChFpbmNsdWRlX2luX2J1ZGdldBgMIAEoCEgCiAEBEhkKEWNvbnRpbnVlX21hdGNoaW5nGA0gASgIEg8KB3ZlcnNpb24YDiABKAUSHgoWaW1wb3J0X3NvdXJjZV9jb250YWlucxgPIAEoCUISChBfbWluX21pbm9yX3VuaXRzQhIKEF9tYXhfbWlub3JfdW5pdHNCFAoSX2luY2x1ZGVfaW5fYnVkZ2V0IloKCVJ1bGVNYXRjaBIWCg50cmFuc2FjdGlvbl9pZBgBIAEoCRIPCgdydWxlX2lkGAIgASgJEhMKC2NhdGVnb3J5X2lkGAMgASgJEg8KB3JlYXNvbnMYBCADKAkiiwEKDEV4Y2hhbmdlUmF0ZRIKCgJpZBgBIAEoCRIVCg1jdXJyZW5jeV9jb2RlGAIgASgJEhUKDWJhc2VfY3VycmVuY3kYAyABKAkSDAoEcmF0ZRgEIAEoCRIeCgRkYXRlGAUgASgLMhAuZmluYW5jZS52MS5EYXRlEg8KB3ZlcnNpb24YBiABKAU6AhgBIqQECghTZXR0aW5ncxIQCghsYW5ndWFnZRgBIAEoCRIZCg1iYXNlX2N1cnJlbmN5GAIgASgJQgIYARIQCgh0aW1lem9uZRgDIAEoCRIZChFmaXJzdF9kYXlfb2Zfd2VlaxgEIAEoBRIXCgtkYXRlX2Zvcm1hdBgFIAEoCUICGAESEwoLcmVwb3J0X3llYXIYBiABKAUSEQoFdGhlbWUYByABKAlCAhgBEhcKD2ltcG9ydF9jdXJyZW5jeRgIIAEoCRIaChJpbXBvcnRfZGF0ZV9mb3JtYXQYCSABKAkSIAoYaW1wb3J0X2RlY2ltYWxfc2VwYXJhdG9yGAogASgJEg8KB3ZlcnNpb24YCyABKAUSGAoQZGVmYXVsdF9jdXJyZW5jeRgMIAEoCRIdChFjdXN0b21fYmFja2dyb3VuZBgNIAEoCUICGAESGgoOY3VzdG9tX3N1cmZhY2UYDiABKAlCAhgBEhkKDWN1c3RvbV9hY2NlbnQYDyABKAlCAhgBEiMKF2N1c3RvbV9hY2NlbnRfc2Vjb25kYXJ5GBAgASgJQgIYARIhChVjdXN0b21fc2lkZWJhcl9hY2NlbnQYESABKAlCAhgBEisKH2N1c3RvbV9zaWRlYmFyX2FjY2VudF9zZWNvbmRhcnkYEiABKAlCAhgBEhcKC2N1c3RvbV9tb2RlGBMgASgJQgIYARIXCgZsb2NhbGUYFCABKAlCB7pIBHICGCMiUAoPVXNlclByZWZlcmVuY2VzEhkKCGxhbmd1YWdlGAEgASgJQge6SARyAhgQEg0KBXRoZW1lGAIgASgJEhMKC2RhdGVfZm9ybWF0GAMgASgJIjwKClBhZ2luYXRpb24SDAoEcGFnZRgBIAEoBRIRCglwYWdlX3NpemUYAiABKAUSDQoFdG90YWwYAyABKAUi1wIKC0xpc3RSZXF1ZXN0EgwKBHBhZ2UYASABKAUSEQoJcGFnZV9zaXplGAIgASgFEg4KBnNlYXJjaBgDIAEoCRISCgpzdGFydF9kYXRlGAQgASgJEhAKCGVuZF9kYXRlGAUgASgJEikKBHR5cGUYBiABKA4yGy5maW5hbmNlLnYxLlRyYW5zYWN0aW9uVHlwZRITCgtjYXRlZ29yeV9pZBgHIAEoCRIVCg1jdXJyZW5jeV9jb2RlGAggASgJEhQKDGNvdW50ZXJwYXJ0eRgJIAEoCRIcCg9taW5fbWlub3JfdW5pdHMYCiABKANIAIgBARIcCg9tYXhfbWlub3JfdW5pdHMYCyABKANIAYgBARIMCgRzb3J0GAwgASgJEhIKCmRlc2NlbmRpbmcYDSABKAhCEgoQX21pbl9taW5vcl91bml0c0ISChBfbWF4X21pbm9yX3VuaXRzItMDCg9GaW5hbmNlUmVzcG9uc2USLQoMdHJhbnNhY3Rpb25zGAEgAygLMhcuZmluYW5jZS52MS5UcmFuc2FjdGlvbhIoCgpjYXRlZ29yaWVzGAIgAygLMhQuZmluYW5jZS52MS5DYXRlZ29yeRIjCgdidWRnZXRzGAMgAygLMhIuZmluYW5jZS52MS5CdWRnZXQSNAoLY29tbWl0bWVudHMYBCADKAsyHy5maW5hbmNlLnYxLlJlY3VycmluZ0NvbW1pdG1lbnQSLQoFcnVsZXMYBSADKAsyHi5maW5hbmNlLnYxLkNhdGVnb3JpemF0aW9uUnVsZRI0Cg5leGNoYW5nZV9yYXRlcxgGIAMoCzIYLmZpbmFuY2UudjEuRXhjaGFuZ2VSYXRlQgIYARImCghzZXR0aW5ncxgHIAEoCzIULmZpbmFuY2UudjEuU2V0dGluZ3MSKgoKcGFnaW5hdGlvbhgIIAEoCzIWLmZpbmFuY2UudjEuUGFnaW5hdGlvbhInCglzY2VuYXJpb3MYCSADKAsyFC5maW5hbmNlLnYxLlNjZW5hcmlvEioKBnRvdGFscxgKIAMoCzIaLmZpbmFuY2UudjEuQ3VycmVuY3lUb3RhbHMibQoOQ3VycmVuY3lUb3RhbHMSFQoNY3VycmVuY3lfY29kZRgBIAEoCRIOCgZpbmNvbWUYAiABKAMSEAoIZXhwZW5zZXMYAyABKAMSEwoLbmV0X3NhdmluZ3MYBCABKAMSDQoFY291bnQYBSABKAUibAoNUmVwb3J0UmVxdWVzdBIMCgR5ZWFyGAEgASgFEg0KBW1vbnRoGAIgASgFEhMKC3NjZW5hcmlvX2lkGAMgASgJEhIKCmFzX29mX2RhdGUYBCABKAkSFQoNY3VycmVuY3lfY29kZRgFIAEoCSLUAQoJUmVwb3J0Um93EgsKA2tleRgBIAEoCRIOCgZpbmNvbWUYAiABKAMSEAoIZXhwZW5zZXMYAyABKAMSEwoLbmV0X3NhdmluZ3MYBCABKAMSEwoGYnVkZ2V0GAUgASgDSACIAQESFQoIdmFyaWFuY2UYBiABKANIAYgBARIUCgxzYXZpbmdzX3JhdGUYByABKAkSDgoGYWN0dWFsGAggASgIEhkKEWJ1ZGdldGVkX2V4cGVuc2VzGAkgASgDQgkKB19idWRnZXRCCwoJX3ZhcmlhbmNlIogCCg5SZXBvcnRSZXNwb25zZRIjCgRyb3dzGAEgAygLMhUuZmluYW5jZS52MS5SZXBvcnRSb3cSJQoGdG90YWxzGAIgASgLMhUuZmluYW5jZS52MS5SZXBvcnRSb3cSFQoNY3VycmVuY3lfY29kZRgDIAEoCRI0ChNyZWNlbnRfdHJhbnNhY3Rpb25zGAQgAygLMhcuZmluYW5jZS52MS5UcmFuc2FjdGlvbhInCghiYXNlbGluZRgFIAMoCzIVLmZpbmFuY2UudjEuUmVwb3J0Um93EjQKEHNjZW5hcmlvX2ltcGFjdHMYBiADKAsyGi5maW5hbmNlLnYxLlNjZW5hcmlvSW1wYWN0Ik4KDlNjZW5hcmlvSW1wYWN0EhMKC3NjZW5hcmlvX2lkGAEgASgJEhMKC25ldF9zYXZpbmdzGAIgASgDEhIKCmRpZmZlcmVuY2UYAyABKAMibQoQU2NlbmFyaW9PdmVycmlkZRINCgVtb250aBgBIAEoCRITCgtjYXRlZ29yeV9pZBgCIAEoCRIhCgZhbW91bnQYAyABKAsyES5maW5hbmNlLnYxLk1vbmV5EhIKCmFkZGl0aW9uYWwYBCABKAgiZgoIU2NlbmFyaW8SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIvCglvdmVycmlkZXMYAyADKAsyHC5maW5hbmNlLnYxLlNjZW5hcmlvT3ZlcnJpZGUSDwoHdmVyc2lvbhgEIAEoBSJkCgtCdWxrUmVxdWVzdBIXCg90cmFuc2FjdGlvbl9pZHMYASADKAkSEwoLY2F0ZWdvcnlfaWQYAiABKAkSGAoQb3ZlcndyaXRlX21hbnVhbBgDIAEoCBINCgVhcHBseRgEIAEoCCI9ChNSdWxlUHJldmlld1Jlc3BvbnNlEiYKB21hdGNoZXMYASADKAsyFS5maW5hbmNlLnYxLlJ1bGVNYXRjaCJqChFCdWRnZXRDb3B5UmVxdWVzdBIUCgxzb3VyY2VfbW9udGgYASABKAkSFQoNdGFyZ2V0X21vbnRocxgCIAMoCRITCgtzb3VyY2VfeWVhchgDIAEoBRITCgt0YXJnZXRfeWVhchgEIAEoBSK0AQoRQnVkZ2V0TW92ZVJlcXVlc3QSMAoFbW9udGgYASABKAlCIbpIHnIcMhpeWzAtOV17NH0tKDBbMS05XXwxWzAtMl0pJBIhChBmcm9tX2NhdGVnb3J5X2lkGAIgASgJQge6SARyAhABEh8KDnRvX2NhdGVnb3J5X2lkGAMgASgJQge6SARyAhABEikKBmFtb3VudBgEIAEoCzIRLmZpbmFuY2UudjEuTW9uZXlCBrpIA8gBASJaChFCdWxrRGVsZXRlUmVxdWVzdBJBCgx0cmFuc2FjdGlvbnMYASADKAsyHi5maW5hbmNlLnYxLlRyYW5zYWN0aW9uVmVyc2lvbkILukgIkgEFCAEQ9AM6AhgBIncKGlJldmVyc2VUcmFuc2FjdGlvbnNSZXF1ZXN0EkEKDHRyYW5zYWN0aW9ucxgBIAMoCzIeLmZpbmFuY2UudjEuVHJhbnNhY3Rpb25WZXJzaW9uQgu6SAiSAQUIARD0AxIWCgRub3RlGAIgASgJQgi6SAVyAxigHyI6ChJUcmFuc2FjdGlvblZlcnNpb24SEwoCaWQYASABKAlCB7pIBHICEAESDwoHdmVyc2lvbhgCIAEoBSKqAgoNSW1wb3J0UmVxdWVzdBIQCghmaWxlbmFtZRgBIAEoCRIWCg5jb250ZW50X2Jhc2U2NBgCIAEoCRIOCgZzb3VyY2UYAyABKAkSNwoHY29sdW1ucxgEIAMoCzImLmZpbmFuY2UudjEuSW1wb3J0UmVxdWVzdC5Db2x1bW5zRW50cnkSEwoLZGF0ZV9mb3JtYXQYBSABKAkSGQoRZGVjaW1hbF9zZXBhcmF0b3IYBiABKAkSGAoQZGVmYXVsdF9jdXJyZW5jeRgHIAEoCRIZCg1leGNoYW5nZV9yYXRlGAggASgJQgIYARIRCglkZWxpbWl0ZXIYCSABKAkaLgoMQ29sdW1uc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEihgEKCUltcG9ydFJvdxISCgpyb3dfbnVtYmVyGAEgASgFEiwKC3RyYW5zYWN0aW9uGAIgASgLMhcuZmluYW5jZS52MS5UcmFuc2FjdGlvbhIOCgZlcnJvcnMYAyADKAkSEQoJZHVwbGljYXRlGAQgASgIEhQKDHJ1bGVfcmVhc29ucxgFIAMoCSLBAQoOSW1wb3J0UmVzcG9uc2USCgoCaWQYASABKAkSDgoGc3RhdHVzGAIgASgJEiMKBHJvd3MYAyADKAsyFS5maW5hbmNlLnYxLkltcG9ydFJvdxIQCghpbXBvcnRlZBgEIAEoBRISCgpkdXBsaWNhdGVzGAUgASgFEhAKCGVuY29kaW5nGAYgASgJEhEKCWRlbGltaXRlchgHIAEoCRIPCgdoZWFkZXJzGAggAygJEhIKCmNyZWF0ZWRfYXQYCSABKAkiaAoHUHJvYmxlbRIMCgR0eXBlGAEgASgJEg0KBXRpdGxlGAIgASgJEg4KBnN0YXR1cxgDIAEoBRIMCgRjb2RlGAQgASgJEhIKCnJlcXVlc3RfaWQYBSABKAkSDgoGZmllbGRzGAYgAygJKm4KD1RyYW5zYWN0aW9uVHlwZRIgChxUUkFOU0FDVElPTl9UWVBFX1VOU1BFQ0lGSUVEEAASGwoXVFJBTlNBQ1RJT05fVFlQRV9JTkNPTUUQARIcChhUUkFOU0FDVElPTl9UWVBFX0VYUEVOU0UQAiqhAQoUQ2F0ZWdvcml6YXRpb25Tb3VyY2USJQohQ0FURUdPUklaQVRJT05fU09VUkNFX1VOU1BFQ0lGSUVEEAASIAocQ0FURUdPUklaQVRJT05fU09VUkNFX01BTlVBTBABEiAKHENBVEVHT1JJWkFUSU9OX1NPVVJDRV9JTVBPUlQQAhIeChpDQVRFR09SSVpBVElPTl9TT1VSQ0VfUlVMRRADYgZwcm90bzM",
     [file_buf_validate_validate],
   );
 
@@ -256,6 +256,19 @@ export type Transaction = Message<"finance.v1.Transaction"> & {
    * @generated from field: string creator_picture_url = 20;
    */
   creatorPictureUrl: string;
+
+  /**
+   * Ledger links. A reversal carries the original's ID; the original carries
+   * the reversal's. Both are set by the server and never by clients.
+   *
+   * @generated from field: string reverses_transaction_id = 21;
+   */
+  reversesTransactionId: string;
+
+  /**
+   * @generated from field: string reversed_by_transaction_id = 22;
+   */
+  reversedByTransactionId: string;
 };
 
 /**
@@ -542,6 +555,10 @@ export const ExchangeRateSchema: GenMessage<ExchangeRate> =
   messageDesc(file_finance_v1_finance, 8);
 
 /**
+ * Account settings, shared by everyone in the account. Language, theme and
+ * date format are personal and live in UserPreferences; the fields here are
+ * kept for wire compatibility (language is filled in from the person).
+ *
  * @generated from message finance.v1.Settings
  */
 export type Settings = Message<"finance.v1.Settings"> & {
@@ -567,7 +584,8 @@ export type Settings = Message<"finance.v1.Settings"> & {
   firstDayOfWeek: number;
 
   /**
-   * @generated from field: string date_format = 5;
+   * @generated from field: string date_format = 5 [deprecated = true];
+   * @deprecated
    */
   dateFormat: string;
 
@@ -577,7 +595,8 @@ export type Settings = Message<"finance.v1.Settings"> & {
   reportYear: number;
 
   /**
-   * @generated from field: string theme = 7;
+   * @generated from field: string theme = 7 [deprecated = true];
+   * @deprecated
    */
   theme: string;
 
@@ -609,39 +628,54 @@ export type Settings = Message<"finance.v1.Settings"> & {
   defaultCurrency: string;
 
   /**
-   * @generated from field: string custom_background = 13;
+   * @generated from field: string custom_background = 13 [deprecated = true];
+   * @deprecated
    */
   customBackground: string;
 
   /**
-   * @generated from field: string custom_surface = 14;
+   * @generated from field: string custom_surface = 14 [deprecated = true];
+   * @deprecated
    */
   customSurface: string;
 
   /**
-   * @generated from field: string custom_accent = 15;
+   * @generated from field: string custom_accent = 15 [deprecated = true];
+   * @deprecated
    */
   customAccent: string;
 
   /**
-   * @generated from field: string custom_accent_secondary = 16;
+   * @generated from field: string custom_accent_secondary = 16 [deprecated = true];
+   * @deprecated
    */
   customAccentSecondary: string;
 
   /**
-   * @generated from field: string custom_sidebar_accent = 17;
+   * @generated from field: string custom_sidebar_accent = 17 [deprecated = true];
+   * @deprecated
    */
   customSidebarAccent: string;
 
   /**
-   * @generated from field: string custom_sidebar_accent_secondary = 18;
+   * @generated from field: string custom_sidebar_accent_secondary = 18 [deprecated = true];
+   * @deprecated
    */
   customSidebarAccentSecondary: string;
 
   /**
-   * @generated from field: string custom_mode = 19;
+   * @generated from field: string custom_mode = 19 [deprecated = true];
+   * @deprecated
    */
   customMode: string;
+
+  /**
+   * How amounts and numbers are written for this account, as a BCP 47 tag
+   * such as pt-BR. Empty means each person's own language.
+   *
+   * @generated from field: string locale = 20;
+   */
+  locale: string;
 };
 
 /**
@@ -651,6 +685,40 @@ export type Settings = Message<"finance.v1.Settings"> & {
 export const SettingsSchema: GenMessage<Settings> =
   /*@__PURE__*/
   messageDesc(file_finance_v1_finance, 9);
+
+/**
+ * One person's preferences, the same in every account they open.
+ *
+ * @generated from message finance.v1.UserPreferences
+ */
+export type UserPreferences = Message<"finance.v1.UserPreferences"> & {
+  /**
+   * @generated from field: string language = 1;
+   */
+  language: string;
+
+  /**
+   * system, light or dark.
+   *
+   * @generated from field: string theme = 2;
+   */
+  theme: string;
+
+  /**
+   * A date pattern such as dd/MM/yyyy; empty follows the language.
+   *
+   * @generated from field: string date_format = 3;
+   */
+  dateFormat: string;
+};
+
+/**
+ * Describes the message finance.v1.UserPreferences.
+ * Use `create(UserPreferencesSchema)` to create a new message.
+ */
+export const UserPreferencesSchema: GenMessage<UserPreferences> =
+  /*@__PURE__*/
+  messageDesc(file_finance_v1_finance, 10);
 
 /**
  * @generated from message finance.v1.Pagination
@@ -678,7 +746,7 @@ export type Pagination = Message<"finance.v1.Pagination"> & {
  */
 export const PaginationSchema: GenMessage<Pagination> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 10);
+  messageDesc(file_finance_v1_finance, 11);
 
 /**
  * @generated from message finance.v1.ListRequest
@@ -756,7 +824,7 @@ export type ListRequest = Message<"finance.v1.ListRequest"> & {
  */
 export const ListRequestSchema: GenMessage<ListRequest> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 11);
+  messageDesc(file_finance_v1_finance, 12);
 
 /**
  * @generated from message finance.v1.FinanceResponse
@@ -822,7 +890,7 @@ export type FinanceResponse = Message<"finance.v1.FinanceResponse"> & {
  */
 export const FinanceResponseSchema: GenMessage<FinanceResponse> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 12);
+  messageDesc(file_finance_v1_finance, 13);
 
 /**
  * @generated from message finance.v1.CurrencyTotals
@@ -860,7 +928,7 @@ export type CurrencyTotals = Message<"finance.v1.CurrencyTotals"> & {
  */
 export const CurrencyTotalsSchema: GenMessage<CurrencyTotals> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 13);
+  messageDesc(file_finance_v1_finance, 14);
 
 /**
  * @generated from message finance.v1.ReportRequest
@@ -898,7 +966,7 @@ export type ReportRequest = Message<"finance.v1.ReportRequest"> & {
  */
 export const ReportRequestSchema: GenMessage<ReportRequest> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 14);
+  messageDesc(file_finance_v1_finance, 15);
 
 /**
  * @generated from message finance.v1.ReportRow
@@ -958,7 +1026,7 @@ export type ReportRow = Message<"finance.v1.ReportRow"> & {
  */
 export const ReportRowSchema: GenMessage<ReportRow> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 15);
+  messageDesc(file_finance_v1_finance, 16);
 
 /**
  * @generated from message finance.v1.ReportResponse
@@ -1005,7 +1073,7 @@ export type ReportResponse = Message<"finance.v1.ReportResponse"> & {
  */
 export const ReportResponseSchema: GenMessage<ReportResponse> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 16);
+  messageDesc(file_finance_v1_finance, 17);
 
 /**
  * @generated from message finance.v1.ScenarioImpact
@@ -1035,7 +1103,7 @@ export type ScenarioImpact = Message<"finance.v1.ScenarioImpact"> & {
  */
 export const ScenarioImpactSchema: GenMessage<ScenarioImpact> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 17);
+  messageDesc(file_finance_v1_finance, 18);
 
 /**
  * @generated from message finance.v1.ScenarioOverride
@@ -1068,7 +1136,7 @@ export type ScenarioOverride = Message<"finance.v1.ScenarioOverride"> & {
  */
 export const ScenarioOverrideSchema: GenMessage<ScenarioOverride> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 18);
+  messageDesc(file_finance_v1_finance, 19);
 
 /**
  * @generated from message finance.v1.Scenario
@@ -1101,7 +1169,7 @@ export type Scenario = Message<"finance.v1.Scenario"> & {
  */
 export const ScenarioSchema: GenMessage<Scenario> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 19);
+  messageDesc(file_finance_v1_finance, 20);
 
 /**
  * @generated from message finance.v1.BulkRequest
@@ -1134,7 +1202,7 @@ export type BulkRequest = Message<"finance.v1.BulkRequest"> & {
  */
 export const BulkRequestSchema: GenMessage<BulkRequest> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 20);
+  messageDesc(file_finance_v1_finance, 21);
 
 /**
  * @generated from message finance.v1.RulePreviewResponse
@@ -1152,7 +1220,7 @@ export type RulePreviewResponse = Message<"finance.v1.RulePreviewResponse"> & {
  */
 export const RulePreviewResponseSchema: GenMessage<RulePreviewResponse> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 21);
+  messageDesc(file_finance_v1_finance, 22);
 
 /**
  * @generated from message finance.v1.BudgetCopyRequest
@@ -1185,7 +1253,7 @@ export type BudgetCopyRequest = Message<"finance.v1.BudgetCopyRequest"> & {
  */
 export const BudgetCopyRequestSchema: GenMessage<BudgetCopyRequest> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 22);
+  messageDesc(file_finance_v1_finance, 23);
 
 /**
  * Moves part of one category's budget to another for a single month.
@@ -1220,12 +1288,14 @@ export type BudgetMoveRequest = Message<"finance.v1.BudgetMoveRequest"> & {
  */
 export const BudgetMoveRequestSchema: GenMessage<BudgetMoveRequest> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 23);
+  messageDesc(file_finance_v1_finance, 24);
 
 /**
- * Deletes several transactions at once; versions guard against lost updates.
+ * No longer used: transactions are a ledger and are never deleted. Kept so the
+ * wire format stays compatible; see ReverseTransactionsRequest.
  *
  * @generated from message finance.v1.BulkDeleteRequest
+ * @deprecated
  */
 export type BulkDeleteRequest = Message<"finance.v1.BulkDeleteRequest"> & {
   /**
@@ -1237,10 +1307,38 @@ export type BulkDeleteRequest = Message<"finance.v1.BulkDeleteRequest"> & {
 /**
  * Describes the message finance.v1.BulkDeleteRequest.
  * Use `create(BulkDeleteRequestSchema)` to create a new message.
+ * @deprecated
  */
 export const BulkDeleteRequestSchema: GenMessage<BulkDeleteRequest> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 24);
+  messageDesc(file_finance_v1_finance, 25);
+
+/**
+ * Reverses transactions: each gets a new entry for the negative amount, on
+ * the same date, so the two cancel out. Versions guard against lost updates.
+ *
+ * @generated from message finance.v1.ReverseTransactionsRequest
+ */
+export type ReverseTransactionsRequest =
+  Message<"finance.v1.ReverseTransactionsRequest"> & {
+    /**
+     * @generated from field: repeated finance.v1.TransactionVersion transactions = 1;
+     */
+    transactions: TransactionVersion[];
+
+    /**
+     * @generated from field: string note = 2;
+     */
+    note: string;
+  };
+
+/**
+ * Describes the message finance.v1.ReverseTransactionsRequest.
+ * Use `create(ReverseTransactionsRequestSchema)` to create a new message.
+ */
+export const ReverseTransactionsRequestSchema: GenMessage<ReverseTransactionsRequest> =
+  /*@__PURE__*/
+  messageDesc(file_finance_v1_finance, 26);
 
 /**
  * @generated from message finance.v1.TransactionVersion
@@ -1263,7 +1361,7 @@ export type TransactionVersion = Message<"finance.v1.TransactionVersion"> & {
  */
 export const TransactionVersionSchema: GenMessage<TransactionVersion> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 25);
+  messageDesc(file_finance_v1_finance, 27);
 
 /**
  * @generated from message finance.v1.ImportRequest
@@ -1322,7 +1420,7 @@ export type ImportRequest = Message<"finance.v1.ImportRequest"> & {
  */
 export const ImportRequestSchema: GenMessage<ImportRequest> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 26);
+  messageDesc(file_finance_v1_finance, 28);
 
 /**
  * @generated from message finance.v1.ImportRow
@@ -1360,7 +1458,7 @@ export type ImportRow = Message<"finance.v1.ImportRow"> & {
  */
 export const ImportRowSchema: GenMessage<ImportRow> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 27);
+  messageDesc(file_finance_v1_finance, 29);
 
 /**
  * @generated from message finance.v1.ImportResponse
@@ -1418,7 +1516,7 @@ export type ImportResponse = Message<"finance.v1.ImportResponse"> & {
  */
 export const ImportResponseSchema: GenMessage<ImportResponse> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 28);
+  messageDesc(file_finance_v1_finance, 30);
 
 /**
  * @generated from message finance.v1.Problem
@@ -1461,7 +1559,7 @@ export type Problem = Message<"finance.v1.Problem"> & {
  */
 export const ProblemSchema: GenMessage<Problem> =
   /*@__PURE__*/
-  messageDesc(file_finance_v1_finance, 29);
+  messageDesc(file_finance_v1_finance, 31);
 
 /**
  * @generated from enum finance.v1.TransactionType

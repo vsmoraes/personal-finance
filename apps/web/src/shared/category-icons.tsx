@@ -17,37 +17,6 @@ export {
 } from "../../../../packages/domain/src/appearance.ts";
 export const categorySymbols: SymbolName[] = [...domainSymbols];
 
-/** Older categories stored symbol names from a previous icon set. */
-const legacySymbols: Record<string, SymbolName> = {
-  TagOutlined: "tag",
-  HomeOutlined: "home",
-  ThunderboltOutlined: "bolt",
-  WifiOutlined: "wifi",
-  ShoppingCartOutlined: "cart",
-  CarOutlined: "car",
-  SafetyOutlined: "shield",
-  MedicineBoxOutlined: "cross",
-  CreditCardOutlined: "card",
-  CoffeeOutlined: "coffee",
-  ShoppingOutlined: "bag",
-  PlayCircleOutlined: "ticket",
-  GlobalOutlined: "plane",
-  BookOutlined: "book",
-  GiftOutlined: "gift",
-  HeartOutlined: "heart",
-  AuditOutlined: "percent",
-  ToolOutlined: "wrench",
-  DollarOutlined: "briefcase",
-  LaptopOutlined: "laptop",
-  StockOutlined: "chartUp",
-  RollbackOutlined: "uturn",
-  PlusCircleOutlined: "plusCircle",
-  BankOutlined: "bank",
-};
-
-/** Colours every built-in category was seeded with before the palette. */
-const seededColors = new Set(["#176b52", "#3959a8"]);
-
 function rgb(hex: string): [number, number, number] {
   const value = hex.replace("#", "");
   return [0, 2, 4].map((offset) =>
@@ -83,14 +52,9 @@ export function categoryAppearance(category: Category | undefined): {
     color: category.type === TransactionType.INCOME ? "mint" : "gray",
   };
   const stored = category.icon as SymbolName;
-  const icon = categorySymbols.includes(stored)
-    ? stored
-    : (legacySymbols[category.icon] ?? fallback.icon);
+  const icon = categorySymbols.includes(stored) ? stored : fallback.icon;
   const hex = /^#[\da-f]{6}$/i.test(category.color) ? category.color : "";
-  const color =
-    !hex || (category.builtin && seededColors.has(hex.toLowerCase()))
-      ? fallback.color
-      : nearestCategoryColor(hex);
+  const color = hex ? nearestCategoryColor(hex) : fallback.color;
   return { icon, color };
 }
 

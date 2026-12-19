@@ -37,7 +37,7 @@ import { TransactionRow } from "./transaction-feed.tsx";
  * The month at a glance: what is left to spend and whether spending is on
  * pace, what needs attention, budgets and the latest transactions.
  */
-export function Overview() {
+export function Summary() {
   const { t, i18n } = useTranslation();
   const settings = useSettings().data;
   const currency = settings?.defaultCurrency ?? "EUR";
@@ -107,11 +107,11 @@ export function Overview() {
   const heroLoading = daily.isPending;
   return (
     <Page
-      id="page-overview"
+      id="page-summary"
       title={t("summary")}
       titleControl={
         <PeriodTitle
-          id="overview-period"
+          id="summary-period"
           title={t("summary")}
           period={period}
           onChange={setPeriod}
@@ -126,18 +126,18 @@ export function Overview() {
       ) : heroLoading ? (
         <SkeletonHero label={t("loading")} />
       ) : budget > 0n ? (
-        <Card id="overview-hero">
+        <Card id="summary-hero">
           <p className="t-headline">
             {left < 0n ? t("overBudget") : t("leftToSpend")}
           </p>
           <div className={left < 0n ? "is-alert" : ""} style={{ marginTop: 4 }}>
             <HeroAmount
-              id="overview-left"
+              id="summary-left"
               value={left < 0n ? -left : left}
               currency={currency}
             />
           </div>
-          <p className="t-subhead secondary" id="overview-pace-note">
+          <p className="t-subhead secondary" id="summary-pace-note">
             {left > 0n && daysLeft > 0
               ? t("perDayLeft", {
                   amount: money(left / BigInt(daysLeft)),
@@ -172,19 +172,19 @@ export function Overview() {
             />
           ) : null}
           <div className="chart-footer t-footnote secondary">
-            <span id="overview-spent">
+            <span id="summary-spent">
               {t("spentAmount", { amount: money(spent) })}
             </span>
-            <span id="overview-budget">
+            <span id="summary-budget">
               {t("budgetAmount", { amount: money(budget) })}
             </span>
           </div>
         </Card>
       ) : (
-        <Card id="overview-hero">
+        <Card id="summary-hero">
           <p className="t-headline">{t("spentThisMonth")}</p>
           <HeroAmount
-            id="overview-left"
+            id="summary-left"
             value={totals?.expenses ?? 0n}
             currency={currency}
           />
@@ -216,7 +216,7 @@ export function Overview() {
               variant="plain"
               size="small"
               to={`/budgets?period=${month}`}
-              id="overview-budgets-link"
+              id="summary-budgets-link"
             >
               {t("showAll")}
             </ButtonLink>
@@ -231,7 +231,7 @@ export function Overview() {
             onRetry={() => void byCategory.refetch()}
           />
         ) : rows.length ? (
-          <List tiles id="overview-budgets">
+          <List tiles id="summary-budgets">
             {[...rows]
               // Closest to their limit first: that is where attention goes.
               .sort((a, b) =>
@@ -259,7 +259,7 @@ export function Overview() {
               variant="plain"
               size="small"
               to="/transactions"
-              id="overview-transactions-link"
+              id="summary-transactions-link"
             >
               {t("showAll")}
             </ButtonLink>
@@ -274,7 +274,7 @@ export function Overview() {
             onRetry={() => void dashboard.refetch()}
           />
         ) : recent.length ? (
-          <List tiles id="overview-recent">
+          <List tiles id="summary-recent">
             {recent.map((row) => (
               <TransactionRow
                 key={row.id}
@@ -383,7 +383,7 @@ function NeedsAttention({
     }
   };
   return (
-    <Section title={t("needsAttention")} id="overview-attention">
+    <Section title={t("needsAttention")} id="summary-attention">
       <div className="card attention">
         {error ? <ErrorNotice error={error} /> : null}
         <div className="attention-head">
@@ -415,7 +415,7 @@ function NeedsAttention({
               })}
             </p>
             <Button
-              id="overview-move-budget"
+              id="summary-move-budget"
               variant="tinted"
               wide
               loading={busy}
