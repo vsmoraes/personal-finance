@@ -108,6 +108,8 @@ function add(path: string, method: string, handler: string) {
           !path.endsWith("/confirm") &&
           !path.endsWith("/preview") &&
           !path.endsWith("/bulk") &&
+          !path.endsWith("/bulk-delete") &&
+          !path.endsWith("/move") &&
           !path.endsWith("/copy")
         ? "201"
         : "200";
@@ -205,7 +207,13 @@ function visit(node: ts.Node) {
           handler.getText(source),
         );
       else if (ts.isTemplateExpression(arg))
-        for (const kind of ["dashboard", "monthly", "categories", "forecast"])
+        for (const kind of [
+          "dashboard",
+          "monthly",
+          "categories",
+          "daily",
+          "forecast",
+        ])
           add(`/api/v1/reports/${kind}`, "get", handler.getText(source));
     }
   }

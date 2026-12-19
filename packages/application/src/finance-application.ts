@@ -4,6 +4,7 @@ import * as p from "../../contracts/src/finance/v1/finance_pb.js";
 import {
   applyRules,
   categoryReport,
+  dailyReport,
   dateString,
   forecast,
   monthIndex,
@@ -177,20 +178,33 @@ export class FinanceApplication implements FinanceUseCases {
       }
     });
   }
+  /** Deletes many transactions in one step; any version mismatch cancels all. */
+  deleteTransactions(input: p.BulkDeleteRequest): Promise<number> {
+    return this.store.atomic(async () => {
+      assert(input.transactions.length > 0 && input.transactions.length <= 500);
+      const ids = new Set<string>();
+      for (const { id, version } of input.transactions) {
+        assert(!ids.has(id));
+        ids.add(id);
+        const old = await this.get("transactions", id);
+        assert(old.version === version, "CONFLICT", 409);
+        await this.store.repositories.transactions.remove(id, version);
+        await this.store.audit("transactions", "delete", id);
+      }
+      return ids.size;
+    });
+  }
   previewRules(input: p.BulkRequest): Promise<p.RulePreviewResponse> {
     return this.store.atomic(async () => {
       const matches: p.RuleMatch[] = [];
+      const rules = await this.list("rules");
       const transactions = input.transactionIds.length
         ? await Promise.all(
             input.transactionIds.map((id) => this.get("transactions", id)),
           )
         : await this.list("transactions");
       for (const old of transactions) {
-        const result = applyRules(
-          old,
-          await this.list("rules"),
-          input.overwriteManual,
-        );
+        const result = applyRules(old, rules, input.overwriteManual);
         matches.push(...result.matches);
         if (input.apply && result.matches.length) {
           await this.service.category(
@@ -255,6 +269,7 @@ export class FinanceApplication implements FinanceUseCases {
         }
       }
       const data = await this.service.reportData();
+      const stored = await this.list("budgets");
       for (const [source, target] of pairs)
         for (const c of data.categories) {
           const currencies = new Set([
@@ -284,7 +299,7 @@ export class FinanceApplication implements FinanceUseCases {
                 ? c.defaultBudget
                 : undefined);
             if (!amount) continue;
-            const existing = (await this.list("budgets")).find(
+            const existing = stored.find(
               (b) =>
                 b.categoryId === c.id &&
                 b.startMonth === target &&
@@ -304,9 +319,100 @@ export class FinanceApplication implements FinanceUseCases {
               copied,
               existing?.version,
             );
+            if (existing) stored.splice(stored.indexOf(existing), 1, copied);
+            else stored.push(copied);
             await this.store.audit("budgets", "copy", id);
           }
         }
+    });
+  }
+  /**
+   * Moves part of one category's budget to another for one month only, in
+   * one step. Each category gets a budget for that month alone, so the months
+   * around it keep their amounts. Limits are moved, not their repeating costs.
+   */
+  moveBudget(input: p.BudgetMoveRequest): Promise<p.Budget[]> {
+    return this.store.atomic(async () => {
+      monthIndex(input.month);
+      const amount = input.amount;
+      assert(amount && amount.minorUnits > 0n, "INVALID_AMOUNT");
+      assert(input.fromCategoryId !== input.toCategoryId);
+      const currency = amount.currencyCode;
+      const stored = await this.list("budgets");
+      const saved: p.Budget[] = [];
+      const next = (() => {
+        const index = monthIndex(input.month) + 1;
+        return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+      })();
+      for (const [categoryId, delta] of [
+        [input.fromCategoryId, -amount.minorUnits],
+        [input.toCategoryId, amount.minorUnits],
+      ] as const) {
+        const category = await this.get("categories", categoryId);
+        assert(
+          category.type === p.TransactionType.EXPENSE &&
+            category.budgetable &&
+            !category.archived,
+          "NOT_BUDGETABLE",
+        );
+        const current = stored
+          .filter(
+            (b) =>
+              b.categoryId === categoryId &&
+              b.amount?.currencyCode === currency &&
+              b.startMonth <= input.month &&
+              (!b.endMonth || b.endMonth >= input.month),
+          )
+          .sort(
+            (a, b) =>
+              b.startMonth.localeCompare(a.startMonth) ||
+              a.id.localeCompare(b.id),
+          )[0];
+        const base =
+          current?.amount?.minorUnits ??
+          (category.defaultBudget?.currencyCode === currency
+            ? category.defaultBudget.minorUnits
+            : 0n);
+        const limit = base + delta;
+        assert(limit >= 0n, "BUDGET_TOO_SMALL");
+        if (
+          current &&
+          current.startMonth === input.month &&
+          current.endMonth !== input.month
+        ) {
+          // A range that starts this month now starts next month.
+          const moved = create(p.BudgetSchema, {
+            ...current,
+            startMonth: next,
+            version: current.version + 1,
+          });
+          await this.service.validateBudget(moved);
+          await this.store.repositories.budgets.save(moved, current.version);
+          await this.store.audit("budgets", "update", moved.id);
+        }
+        const only =
+          current?.startMonth === input.month &&
+          current.endMonth === input.month
+            ? current
+            : undefined;
+        const budget = create(p.BudgetSchema, {
+          id: only?.id ?? `${categoryId}:${currency}:${input.month}`,
+          categoryId,
+          startMonth: input.month,
+          endMonth: input.month,
+          amount: { minorUnits: limit, currencyCode: currency },
+          version: (only?.version ?? 0) + 1,
+        });
+        await this.service.validateBudget(budget);
+        await this.store.repositories.budgets.save(budget, only?.version);
+        await this.store.audit(
+          "budgets",
+          only ? "update" : "create",
+          budget.id,
+        );
+        saved.push(budget);
+      }
+      return saved;
     });
   }
   async report(
@@ -328,6 +434,12 @@ export class FinanceApplication implements FinanceUseCases {
         : rows,
     );
     if (kind === "categories") rows = categoryReport(data, year, request.month);
+    if (kind === "daily") {
+      assert(request.month >= 1, "INVALID_INPUT");
+      rows = dailyReport(data, year, request.month);
+    }
+    let baseline: p.ReportRow[] = [];
+    let scenarioImpacts: p.ScenarioImpact[] = [];
     if (kind === "forecast") {
       const scenario = request.scenarioId
         ? await this.get("scenarios", request.scenarioId)
@@ -338,13 +450,31 @@ export class FinanceApplication implements FinanceUseCases {
         month: "2-digit",
         day: "2-digit",
       }).format(new Date(this.runtime.now()));
-      rows = forecast(data, year, request.asOfDate || today, scenario);
+      const asOf = request.asOfDate || today;
+      const without = forecast(data, year, asOf);
+      const withoutNet = totalRows(without).netSavings;
+      rows = scenario ? forecast(data, year, asOf, scenario) : without;
       totals = totalRows(rows);
+      if (scenario) baseline = without;
+      // Every what-if's effect on the year, so a list of them needs one call.
+      scenarioImpacts = (await this.list("scenarios")).map((item) => {
+        const net =
+          item.id === scenario?.id
+            ? totals.netSavings
+            : totalRows(forecast(data, year, asOf, item)).netSavings;
+        return create(p.ScenarioImpactSchema, {
+          scenarioId: item.id,
+          netSavings: net,
+          difference: net - withoutNet,
+        });
+      });
     }
     return create(p.ReportResponseSchema, {
       rows,
       totals,
       currencyCode: data.currency,
+      baseline,
+      scenarioImpacts,
       recentTransactions:
         kind === "dashboard"
           ? data.transactions

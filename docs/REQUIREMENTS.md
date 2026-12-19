@@ -96,8 +96,7 @@ Use:
 
 - React.
 - Vite.
-- Ant Design.
-- Ant Design Charts or another charting library that integrates cleanly with Ant Design.
+- The app's own design system (`docs/design-system.md`), which replaced Ant Design and Recharts in the redesign. Charts are SVG drawn by that system.
 - React Router.
 - TanStack Query.
 - React Hook Form.
@@ -1086,6 +1085,8 @@ must remain current when the product changes.
 - The default currency is EUR, but changing it never rewrites historical data.
 
 ### UI architecture and interaction rules
+
+> Superseded in part by the redesign: navigation, sheets, charts and theming now follow `docs/design-system.md`. The rules below still describe the behaviour each screen must keep.
 
 - The frontend is React and TypeScript, with each feature/component in its own
   TypeScript file. Ant Design supplies layouts, navigation, forms, tables,

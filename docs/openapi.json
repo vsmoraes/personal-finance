@@ -1050,6 +1050,30 @@
         }
       }
     },
+    "/api/v1/transactions/bulk-delete": {
+      "post": {
+        "operationId": "post__api_v1_transactions_bulk_delete",
+        "responses": {
+          "200": { "description": "Successful operation" },
+          "default": {
+            "description": "Structured application error",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BulkDeleteRequest" }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/categorization-rules/preview": {
       "post": {
         "operationId": "post__api_v1_categorization_rules_preview",
@@ -1150,6 +1174,37 @@
         }
       }
     },
+    "/api/v1/budgets/move": {
+      "post": {
+        "operationId": "post__api_v1_budgets_move",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/FinanceResponse" }
+              }
+            }
+          },
+          "default": {
+            "description": "Structured application error",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/BudgetMoveRequest" }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/reports/dashboard": {
       "get": {
         "operationId": "get__api_v1_reports_dashboard",
@@ -1229,6 +1284,44 @@
     "/api/v1/reports/categories": {
       "get": {
         "operationId": "get__api_v1_reports_categories",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ReportResponse" }
+              }
+            }
+          },
+          "default": {
+            "description": "Structured application error",
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/Problem" }
+              }
+            }
+          }
+        },
+        "parameters": [
+          { "name": "year", "in": "query", "schema": { "type": "integer" } },
+          { "name": "month", "in": "query", "schema": { "type": "integer" } },
+          {
+            "name": "scenarioId",
+            "in": "query",
+            "schema": { "type": "string" }
+          },
+          { "name": "asOfDate", "in": "query", "schema": { "type": "string" } },
+          {
+            "name": "currencyCode",
+            "in": "query",
+            "schema": { "type": "string" }
+          }
+        ]
+      }
+    },
+    "/api/v1/reports/daily": {
+      "get": {
+        "operationId": "get__api_v1_reports_daily",
         "responses": {
           "200": {
             "description": "Successful operation",
@@ -1815,7 +1908,12 @@
             "description": "Exact integer, serialized as a decimal string."
           },
           "savingsRate": { "type": "string" },
-          "actual": { "type": "boolean" }
+          "actual": { "type": "boolean" },
+          "budgetedExpenses": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "Exact integer, serialized as a decimal string."
+          }
         }
       },
       "ReportResponse": {
@@ -1831,6 +1929,31 @@
           "recentTransactions": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/Transaction" }
+          },
+          "baseline": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ReportRow" }
+          },
+          "scenarioImpacts": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ScenarioImpact" }
+          }
+        }
+      },
+      "ScenarioImpact": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "scenarioId": { "type": "string" },
+          "netSavings": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "Exact integer, serialized as a decimal string."
+          },
+          "difference": {
+            "type": "string",
+            "pattern": "^-?[0-9]+$",
+            "description": "Exact integer, serialized as a decimal string."
           }
         }
       },
@@ -1885,6 +2008,34 @@
           "targetMonths": { "type": "array", "items": { "type": "string" } },
           "sourceYear": { "type": "integer" },
           "targetYear": { "type": "integer" }
+        }
+      },
+      "BudgetMoveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "month": { "type": "string" },
+          "fromCategoryId": { "type": "string" },
+          "toCategoryId": { "type": "string" },
+          "amount": { "$ref": "#/components/schemas/Money" }
+        }
+      },
+      "BulkDeleteRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "transactions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/TransactionVersion" }
+          }
+        }
+      },
+      "TransactionVersion": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "version": { "type": "integer" }
         }
       },
       "ImportRequest": {

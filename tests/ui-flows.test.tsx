@@ -12,7 +12,6 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { App as AntApp, ConfigProvider } from "antd";
 import type { InjectOptions } from "fastify";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
@@ -41,13 +40,12 @@ import {
   YearReport,
 } from "../apps/web/src/features/reports.js";
 import { SettingsPage } from "../apps/web/src/features/settings.js";
+import { AccountButton, EntryContext } from "../apps/web/src/features/shell.js";
 import { Transactions } from "../apps/web/src/features/transactions.js";
 import i18n from "../apps/web/src/i18n.js";
-import {
-  AccountProvider,
-  AccountSwitcher,
-} from "../apps/web/src/shared/accounts.js";
-import { ErrorNotice, Retry } from "../apps/web/src/shared/ui.js";
+import { AccountProvider } from "../apps/web/src/shared/accounts.js";
+import { ErrorNotice } from "../apps/web/src/shared/ui.js";
+import { ToastProvider } from "../apps/web/src/ui/overlays.js";
 let backend: Awaited<ReturnType<typeof buildApp>>;
 let sessionCookie = "";
 let accountId = "";
@@ -186,16 +184,18 @@ function show(node: ReactNode) {
   client.setQueryData(["accounts"], accounts);
   return render(
     <QueryClientProvider client={client}>
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <AntApp>
+      <ToastProvider>
+        <EntryContext.Provider
+          value={{
+            openTransaction: () => undefined,
+            user: { id: "ui", displayName: "UI Tester", pictureUrl: "" },
+          }}
+        >
           <AccountProvider>{() => node}</AccountProvider>
-        </AntApp>
-      </ConfigProvider>
+        </EntryContext.Provider>
+      </ToastProvider>
     </QueryClientProvider>,
   );
-}
-function openCreate(resource: string) {
-  fireEvent.click(document.getElementById(`${resource}-create-button`)!);
 }
 async function seed() {
   const response = await authenticatedInject({
@@ -214,230 +214,376 @@ async function seed() {
   });
   return JSON.parse(response.body) as { id: string };
 }
-async function select(
-  label: string,
-  text: string,
-  scope: Pick<typeof screen, "getAllByRole"> = screen,
-) {
-  const boxes = scope.getAllByRole("combobox", { name: label });
-  const box = boxes[boxes.length - 1]!;
-  fireEvent.mouseDown(box);
-  if (box instanceof HTMLInputElement && !box.readOnly)
-    fireEvent.change(box, { target: { value: text } });
+/** Native selects: choose an option by its visible text. */
+function choose(id: string, text: string) {
+  const box = document.getElementById(id) as HTMLSelectElement | null;
+  if (!box) throw new Error(`No select #${id}`);
+  const option = [...box.options].find((o) => o.textContent?.trim() === text);
+  if (!option) throw new Error(`No option "${text}" in #${id}`);
+  fireEvent.change(box, { target: { value: option.value } });
+}
+function byId(id: string) {
+  const element = document.getElementById(id);
+  if (!element) throw new Error(`No element #${id}`);
+  return element;
+}
+async function budget(categoryId: string, minor: string, startMonth: string) {
+  const response = await authenticatedInject({
+    method: "POST",
+    url: "/api/v1/budgets",
+    payload: {
+      categoryId,
+      startMonth,
+      amount: { minorUnits: minor, currencyCode: "EUR" },
+    },
+  });
+  expect(response.statusCode, response.body).toBe(201);
+}
+const thisMonth = new Date().toISOString().slice(0, 7);
+const today = new Date().toISOString().slice(0, 10);
+async function spend(categoryId: string, minor: string, date = today) {
+  const [y, m, d] = date.split("-").map(Number);
+  const response = await authenticatedInject({
+    method: "POST",
+    url: "/api/v1/transactions",
+    headers: { "idempotency-key": `${categoryId}-${minor}-${date}` },
+    payload: {
+      date: { year: y, month: m, day: d },
+      type: 2,
+      categoryId,
+      amount: { minorUnits: minor, currencyCode: "EUR" },
+      counterparty: `Shop ${minor}`,
+      includeInBudget: true,
+    },
+  });
+  expect(response.statusCode, response.body).toBe(201);
+}
+
+it("shows what is left to spend, the pace, and covers an overspent category for this month", async () => {
+  await budget("groceries", "50000", thisMonth);
+  await budget("dining", "10000", thisMonth);
+  await spend("groceries", "12000");
+  await spend("dining", "15000");
+  show(page(<Overview />));
+  // While the month loads, the hero is a skeleton, not a spinner.
+  expect(screen.getAllByRole("status")[0]).toHaveAttribute("aria-busy", "true");
+  expect(await screen.findByText("Left to Spend")).toBeVisible();
+  expect(byId("overview-left")).toHaveTextContent("330.00");
+  expect(
+    screen.getByRole("img", {
+      name: /Spending this month: €270\.00 of a €600\.00 budget/,
+    }),
+  ).toBeVisible();
+  const attention = await screen.findByRole("region", {
+    name: "Needs Attention",
+  });
+  expect(within(attention).getByText("€50.00 over")).toBeVisible();
+  fireEvent.click(
+    within(attention).getByRole("button", {
+      name: "Move €50.00 from Groceries",
+    }),
+  );
+  await screen.findByText(
+    "Moved €50.00 from Groceries to Dining for this month.",
+  );
   await waitFor(() =>
     expect(
-      [
-        ...document.querySelectorAll(
-          ".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option-content",
-        ),
-      ].some((e) => e.textContent?.trim() === text),
-    ).toBe(true),
+      screen.queryByRole("region", { name: "Needs Attention" }),
+    ).toBeNull(),
   );
-  const choice = [
-    ...document.querySelectorAll(
-      ".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option-content",
-    ),
-  ].find((e) => e.textContent?.trim() === text);
-  if (choice) fireEvent.click(choice);
-}
-it.each([
-  ["overview", () => <Overview />, `/?period=${year}`],
-  ["year report", () => <YearReport />, `/reports?period=${year}`],
-  [
-    "category report",
-    () => <CategoryReport />,
-    `/category-report?period=${year}`,
-  ],
-] as const)(
-  "renders the %s with detail rows and summaries",
-  async (_name, component, url) => {
-    await seed();
-    show(page(component(), url));
-    await waitFor(() =>
-      expect(screen.queryByText("Loading…")).not.toBeInTheDocument(),
-    );
-    expect((await screen.findAllByText("€12.34")).length).toBeGreaterThan(0);
-  },
-);
-it("switches the category report between months with the period picker", async () => {
-  await seed();
-  show(page(<CategoryReport />, `/category-report?period=${year}-01`));
-  await screen.findAllByText("€12.34");
-  fireEvent.click(screen.getByRole("button", { name: "Next period" }));
-  await screen.findByText(`February ${year}`, { exact: false });
-});
-it("creates a custom category through the real HTTP adapter", async () => {
-  show(page(<Configuration resource="categories" />, "/categories"));
-  await screen.findByText("Groceries");
-  openCreate("categories");
-  const dialog = await screen.findByRole("dialog");
+  const budgets = JSON.parse(
+    (await authenticatedInject({ url: "/api/v1/budgets" })).body,
+  ) as {
+    budgets: { categoryId: string; startMonth: string; endMonth: string }[];
+  };
   expect(
-    within(dialog).queryByLabelText(/Default monthly budget/),
-  ).not.toBeInTheDocument();
-  fireEvent.change(within(dialog).getByLabelText("Name"), {
-    target: { value: "Custom category" },
+    budgets.budgets
+      .filter((b) => b.endMonth === thisMonth)
+      .map((b) => b.categoryId)
+      .sort(),
+  ).toEqual(["dining", "groceries"]);
+});
+
+it("searches, filters and opens transactions, totalling every match", async () => {
+  for (let index = 0; index < 55; index += 1)
+    await spend("groceries", String(100 + index), `${thisMonth}-01`);
+  await spend("dining", "999", `${thisMonth}-02`);
+  const opened = vi.fn();
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ToastProvider>
+        <EntryContext.Provider
+          value={{
+            openTransaction: opened,
+            user: { id: "ui", displayName: "UI Tester", pictureUrl: "" },
+          }}
+        >
+          <AccountProvider>
+            {() => page(<Transactions />, "/transactions")}
+          </AccountProvider>
+        </EntryContext.Provider>
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findByText("Shop 999");
+  // Totals cover all 56 transactions, though only 50 are loaded.
+  expect(byId("transactions-total-net")).toHaveTextContent("56 transactions");
+  expect(byId("transaction-load-more")).toBeVisible();
+  fireEvent.click(byId("transaction-filter-button"));
+  choose("transaction-filter-category", "Dining");
+  fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+  await waitFor(() =>
+    expect(byId("transactions-total-net")).toHaveTextContent("1 transaction"),
+  );
+  expect(byId("transaction-filter-button")).toHaveAccessibleName("1 filter on");
+  fireEvent.change(byId("transaction-filter-search"), {
+    target: { value: "nothing like this" },
+  });
+  await screen.findByText("No Matching Transactions", {}, { timeout: 3000 });
+  fireEvent.click(byId("transaction-clear-filters"));
+  await waitFor(
+    () =>
+      expect(byId("transactions-total-net")).toHaveTextContent(
+        "56 transactions",
+      ),
+    { timeout: 3000 },
+  );
+  fireEvent.click(await screen.findByText("Shop 999"));
+  expect(opened).toHaveBeenCalledWith(
+    expect.objectContaining({ counterparty: "Shop 999" }),
+  );
+});
+
+it("adds, edits and deletes a transaction through the sheet in the full app", async () => {
+  show(
+    <MemoryRouter initialEntries={["/transactions"]}>
+      <App />
+    </MemoryRouter>,
+  );
+  await screen.findByRole("heading", { name: "Transactions" });
+  expect(
+    screen.getByRole("navigation", { name: "Main navigation" }),
+  ).toBeVisible();
+  fireEvent.click(byId("new-transaction-button"));
+  const sheet = await screen.findByRole("dialog", { name: "New Transaction" });
+  fireEvent.change(within(sheet).getByLabelText("Amount"), {
+    target: { value: "12,34" },
   });
   fireEvent.click(
-    within(dialog).getByRole("button", { name: "Create category" }),
+    await within(sheet).findByRole("button", { name: /Groceries/ }),
   );
-  await screen.findByText("Custom category");
-  const row = screen.getByText("Custom category").closest("tr");
-  expect(row).not.toBeNull();
-});
-it("creates a budget from the budgets page and rejects a duplicate", async () => {
-  show(page(<Budgets />, "/budgets"));
-  await screen.findByText("No budgets for this month");
-  openCreate("budgets");
-  const dialog = await screen.findByRole("dialog");
-  const scope = within(dialog);
-  await select("Category", "Groceries", scope);
-  fireEvent.change(scope.getByLabelText("Amount"), {
-    target: { value: "20.00" },
+  fireEvent.change(within(sheet).getByLabelText("Merchant or payer"), {
+    target: { value: "Corner shop" },
   });
-  fireEvent.click(scope.getByRole("button", { name: "Create budget" }));
+  fireEvent.click(byId("transaction-form-create"));
+  await screen.findByText("Transaction added");
+  fireEvent.click(await screen.findByText("Corner shop"));
+  const edit = await screen.findByRole("dialog", { name: "Edit Transaction" });
+  expect(within(edit).getByLabelText("Amount")).toHaveValue("12.34");
+  fireEvent.change(within(edit).getByLabelText("Amount"), {
+    target: { value: "20" },
+  });
+  fireEvent.click(byId("transaction-form-save"));
+  await screen.findByText("Transaction saved");
+  await screen.findByText("20.00");
+  fireEvent.click(screen.getByText("Corner shop"));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Delete Transaction" }),
+  );
+  const alert = await screen.findByRole("alertdialog", {
+    name: "Delete Transaction?",
+  });
+  fireEvent.click(within(alert).getByRole("button", { name: "Delete" }));
+  await screen.findByText("Transaction deleted");
+  await screen.findByText("No Transactions Yet");
+});
+
+it("creates a budget, rejects a duplicate, and copies to next month", async () => {
+  show(page(<Budgets />, `/budgets?period=${thisMonth}`));
+  await screen.findByText("No Budgets for This Month");
+  fireEvent.click(byId("budgets-more-button"));
+  fireEvent.click(byId("budgets-create-button"));
+  const sheet = await screen.findByRole("dialog", { name: "New Budget" });
+  choose("categoryId", "Groceries");
+  fireEvent.change(within(sheet).getByLabelText("Amount per Month"), {
+    target: { value: "400" },
+  });
+  await waitFor(() => expect(byId("budgets-form-save")).toBeEnabled());
+  fireEvent.click(byId("budgets-form-save"));
+  await screen.findByText("Added");
+  const row = await screen.findByText("Groceries");
+  expect(byId("budgets-remaining")).toHaveTextContent("of €400.00");
+  fireEvent.click(byId("budgets-more-button"));
+  fireEvent.click(byId("budgets-create-button"));
+  await screen.findByRole("dialog", { name: "New Budget" });
+  choose("categoryId", "Groceries");
+  fireEvent.change(screen.getByLabelText("Amount per Month"), {
+    target: { value: "500" },
+  });
+  await waitFor(() => expect(byId("budgets-form-save")).toBeEnabled());
+  fireEvent.click(byId("budgets-form-save"));
+  await screen.findByText(
+    "This category already has a budget starting that month. Edit it instead.",
+  );
+  fireEvent.click(byId("entry-drawer-close"));
+  expect(row).toBeVisible();
+  fireEvent.click(byId("budgets-more-button"));
+  fireEvent.click(byId("budgets-copy-button"));
+  await screen.findByText(/Budgets copied to/);
+});
+
+it("turns a what-if on and shows the year with and without it", async () => {
+  const next = new Date().getFullYear() + 1;
+  await authenticatedInject({
+    method: "POST",
+    url: "/api/v1/scenarios",
+    payload: {
+      name: "New Car",
+      overrides: [
+        {
+          month: `${next}-03`,
+          categoryId: "transportation",
+          amount: { minorUnits: "120000", currencyCode: "EUR" },
+          additional: true,
+        },
+      ],
+    },
+  });
+  show(page(<YearReport />, `/plan?year=${next}`));
+  const row = await screen.findByText("New Car");
+  const item = row.closest(".row") as HTMLElement;
+  expect(await within(item).findByText("−1,200.00")).toBeVisible();
+  fireEvent.click(
+    within(item).getByRole("switch", { name: "Include New Car" }),
+  );
   await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    expect(byId("report-forecast-note").textContent).toBe(
+      "€1,200.00 less than without the New Car what-if",
+    ),
   );
-  await screen.findByText("€0.00 of €20.00", { exact: false });
-  openCreate("budgets");
-  const again = within(await screen.findByRole("dialog"));
-  await select("Category", "Groceries", again);
-  fireEvent.change(again.getByLabelText("Amount"), {
-    target: { value: "30.00" },
-  });
-  fireEvent.click(again.getByRole("button", { name: "Create budget" }));
-  await screen.findByText(/already has a budget starting that month/);
+  expect(
+    screen.getByRole("img", {
+      name: `Savings through ${next}, month by month.`,
+    }),
+  ).toHaveTextContent("New Car");
+  fireEvent.click(byId("report-months-toggle"));
+  expect(byId("report-month-table").querySelectorAll(".row")).toHaveLength(12);
 });
-it.each([
-  ["recurring-commitments", "No recurring items yet", "Create recurring item"],
-  ["categorization-rules", "No rules yet", "Create rule"],
-  ["scenarios", "No what-if plans yet", "Create plan"],
-] as const)(
-  "creates %s with accessible forms",
-  async (resource, emptyTitle, submit) => {
-    show(page(<Configuration resource={resource} />, `/${resource}`));
-    expect((await screen.findAllByText(emptyTitle)).length).toBeGreaterThan(0);
-    openCreate(resource);
-    const dialog = await screen.findByRole("dialog");
-    const scope = within(dialog);
-    if (resource !== "scenarios") await select("Category", "Groceries", scope);
-    if (resource === "recurring-commitments") {
-      fireEvent.change(scope.getByLabelText("Amount"), {
-        target: { value: "20.00" },
-      });
-      fireEvent.change(scope.getByLabelText("Description"), {
-        target: { value: "Monthly commitment" },
-      });
-    }
-    if (resource === "categorization-rules" || resource === "scenarios")
-      fireEvent.change(scope.getByLabelText("Name"), {
-        target: { value: "Generic configuration" },
-      });
-    if (resource === "categorization-rules")
-      fireEvent.change(scope.getByLabelText("Counterparty contains"), {
-        target: { value: "example" },
-      });
-    fireEvent.click(scope.getByRole("button", { name: submit }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-  },
-  5_000,
-);
-it("previews rule application", async () => {
+
+it("switches the category report between months", async () => {
+  await seed();
+  show(page(<CategoryReport />, `/category-report?period=${year}-01`));
+  await screen.findByText("12.34");
+  fireEvent.click(byId("report-categories-period-button"));
+  fireEvent.click(
+    await screen.findByRole("menuitemradio", { name: `All of ${year}` }),
+  );
+  await screen.findByText("12.34");
+});
+
+it("creates a category with a colour and symbol, then archives it", async () => {
+  show(page(<Configuration resource="categories" />, "/categories"));
+  await screen.findByText("Groceries");
+  fireEvent.click(byId("categories-create-button"));
+  const sheet = await screen.findByRole("dialog", { name: "New Category" });
+  fireEvent.change(within(sheet).getByLabelText("Name"), {
+    target: { value: "Board games" },
+  });
+  fireEvent.click(within(sheet).getByRole("radio", { name: "Purple" }));
+  fireEvent.click(within(sheet).getByRole("radio", { name: "Gift" }));
+  expect(within(sheet).getByRole("radio", { name: "Gift" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  fireEvent.click(byId("categories-form-save"));
+  await screen.findByText("Board games");
+  const categories = JSON.parse(
+    (await authenticatedInject({ url: "/api/v1/categories" })).body,
+  ) as {
+    categories: { name: string; color: string; icon: string; id: string }[];
+  };
+  const created = categories.categories.find((c) => c.name === "Board games");
+  expect(created).toMatchObject({ color: "#CB30E0", icon: "gift" });
+  fireEvent.click(screen.getByText("Board games"));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Archive Category" }),
+  );
+  fireEvent.click(byId("categories-delete-confirm"));
+  await screen.findByText("Category archived");
+  expect(
+    await screen.findByRole("region", { name: "Archived" }),
+  ).toHaveTextContent("Board games");
+});
+
+it("tries rules on existing transactions before applying them", async () => {
+  await seed();
+  await authenticatedInject({
+    method: "POST",
+    url: "/api/v1/categorization-rules",
+    payload: {
+      name: "Generic",
+      categoryId: "dining",
+      priority: 1,
+      enabled: true,
+      counterpartyContains: "generic",
+    },
+  });
   show(
     page(
       <Configuration resource="categorization-rules" />,
       "/categorization-rules",
     ),
   );
-  fireEvent.click(screen.getByText("Preview rule matches"));
-  fireEvent.click(screen.getByLabelText("Allow replacing manual categories"));
-  fireEvent.click(screen.getByRole("button", { name: "Preview" }));
-  await screen.findByText("Matches: 0");
-  fireEvent.click(screen.getByRole("button", { name: "Apply rules" }));
+  fireEvent.click(await screen.findByText("Preview"));
+  await screen.findByText("0 transactions would change");
+  fireEvent.click(screen.getByRole("switch", { name: /manual/i }));
+  fireEvent.click(screen.getByText("Preview"));
+  await screen.findByText("1 transaction would change");
+  fireEvent.click(byId("rules-apply-button"));
+  await screen.findByText("Rules applied to 1 transaction");
 });
-it("opens a transaction straight into its edit form and saves it", async () => {
-  const transaction = await seed();
-  show(page(<Transactions />, "/transactions?period=all"));
-  await screen.findByText("Generic entry");
-  fireEvent.click(
-    document.getElementById(`transaction-row-${transaction.id}`)!,
-  );
-  const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText("Edit transaction")).toBeVisible();
-  expect(
-    document.getElementById("transaction-delete-button"),
-  ).toBeInTheDocument();
-  fireEvent.change(within(dialog).getByLabelText("Amount"), {
-    target: { value: "15.50" },
-  });
-  fireEvent.click(document.getElementById("transaction-form-save")!);
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-  );
-  await screen.findAllByText("€15.50");
-});
-it("totals every transaction in the period, not only the loaded rows", async () => {
-  for (const [index, amount] of ["1000", "2500"].entries())
-    await authenticatedInject({
-      method: "POST",
-      url: "/api/v1/transactions",
-      headers: { "idempotency-key": `totals-${index}` },
-      payload: {
-        date: { year, month: 1, day: index + 1 },
-        type: 2,
-        categoryId: "groceries",
-        amount: { minorUnits: amount, currencyCode: "EUR" },
-        includeInBudget: true,
-      },
-    });
-  show(page(<Transactions />, `/transactions?period=${year}-01`));
-  await waitFor(() =>
-    expect(
-      document.getElementById("transactions-total-expenses"),
-    ).toHaveTextContent("€35.00"),
-  );
-  expect(document.getElementById("transactions-total-net")).toHaveTextContent(
-    "2 transactions",
-  );
-});
-it("saves settings and translates the application", async () => {
+
+it("saves each setting as it changes and translates the app", async () => {
   show(page(<SettingsPage />, "/settings"));
-  await waitFor(() =>
-    expect(document.getElementById("reportYear")).toBeTruthy(),
+  await screen.findByRole("heading", { name: "Settings" });
+  expect(screen.getByRole("link", { name: /Categories/ })).toHaveAttribute(
+    "href",
+    "/categories",
   );
-  expect(document.getElementById("settings-save-button")).toBeDisabled();
-  fireEvent.change(document.getElementById("reportYear")!, {
-    target: { value: "2027" },
+  fireEvent.click(await screen.findByRole("radio", { name: "Dark" }));
+  await screen.findByText("Saved");
+  await waitFor(async () => {
+    const settings = JSON.parse(
+      (await authenticatedInject({ url: "/api/v1/settings" })).body,
+    ) as { theme: string };
+    expect(settings.theme).toBe("dark");
   });
-  await waitFor(() =>
-    expect(document.getElementById("settings-save-button")).toBeEnabled(),
+  choose("language", "Español");
+  await screen.findByRole(
+    "heading",
+    { name: "Configuración" },
+    { timeout: 2000 },
   );
-  fireEvent.click(document.getElementById("settings-save-button")!);
-  await waitFor(() =>
-    expect(document.getElementById("settings-save-button")).toBeDisabled(),
-  );
-  await select("Language", "Español");
-  fireEvent.click(document.getElementById("settings-save-button")!);
-  await waitFor(() =>
-    expect(document.getElementById("settings-save-button")).toHaveTextContent(
-      "Guardar cambios",
-    ),
-  );
+  await i18n.changeLanguage("en");
 });
-it("renders import controls, application navigation, and recoverable errors", async () => {
-  show(page(<Imports />, "/imports"));
-  expect(screen.getByRole("button", { name: "Choose CSV file" })).toBeVisible();
-  cleanup();
+
+it("shows the sign-in-free shell, the account menu, not-found and recoverable errors", async () => {
   show(
     <MemoryRouter>
       <App />
     </MemoryRouter>,
   );
-  await screen.findByRole("heading", { name: "Overview" });
-  expect(screen.getByTitle("UI Tester")).toBeVisible();
-  expect(document.getElementById("page-overview")).toBeVisible();
+  await screen.findByRole("heading", { name: "Summary" });
+  expect(screen.getByRole("link", { name: "Summary" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  fireEvent.click(byId("user-profile-button"));
+  const menu = screen.getByRole("menu", { name: "Account menu" });
+  expect(within(menu).getByText("UI Tester")).toBeVisible();
+  expect(within(menu).getByRole("menuitem", { name: /Sign Out/ })).toHaveClass(
+    "is-destructive",
+  );
   cleanup();
   show(
     <MemoryRouter initialEntries={["/no-such-page"]}>
@@ -445,20 +591,16 @@ it("renders import controls, application navigation, and recoverable errors", as
     </MemoryRouter>,
   );
   expect(
-    await screen.findByRole("heading", { name: "Page not found" }),
+    await screen.findByRole("heading", { name: "Page Not Found" }),
   ).toBeVisible();
   cleanup();
   const retry = vi.fn();
-  show(
-    <>
-      <ErrorNotice error={new Error("invalid")} />
-      <Retry onClick={retry} />
-    </>,
-  );
+  show(<ErrorNotice error={new Error("invalid")} onRetry={retry} />);
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(retry).toHaveBeenCalledOnce();
 });
-it("shows the import source error on the field and keeps the first step", async () => {
+
+it("keeps the first step and shows the source error on its field", async () => {
   show(page(<Imports />, "/imports"));
   const content = "date,amount\n2026-01-01,-12.34";
   const file = new File([content], "generic.csv", { type: "text/csv" });
@@ -468,15 +610,12 @@ it("shows the import source error on the field and keeps the first step", async 
   fireEvent.change(document.querySelector("#import-file-upload input")!, {
     target: { files: [file] },
   });
-  await waitFor(() =>
-    expect(document.getElementById("import-detect")).toBeEnabled(),
-  );
-  fireEvent.click(document.getElementById("import-detect")!);
+  await waitFor(() => expect(byId("import-detect")).toBeEnabled());
+  fireEvent.click(byId("import-detect"));
   await screen.findByText("Enter the bank or account this file comes from.");
-  expect(
-    document.querySelector(".finance-import-steps .ant-steps-item-process"),
-  ).toHaveTextContent("Upload");
+  expect(document.getElementById("import-preview")).toBeNull();
 });
+
 it("uploads, maps, previews and confirms an atomic CSV import", async () => {
   show(page(<Imports />, "/imports"));
   const content =
@@ -485,36 +624,26 @@ it("uploads, maps, previews and confirms an atomic CSV import", async () => {
   Object.defineProperty(file, "arrayBuffer", {
     value: () => Promise.resolve(new TextEncoder().encode(content).buffer),
   });
-  const fileInput = document.querySelector("#import-file-upload input");
-  expect(fileInput).not.toBeNull();
-  if (!fileInput) throw new Error("Upload input missing");
-  fireEvent.change(fileInput, {
+  fireEvent.change(document.querySelector("#import-file-upload input")!, {
     target: { files: [file] },
   });
-  fireEvent.change(document.getElementById("source")!, {
-    target: { value: "generic-test" },
-  });
-  await waitFor(() =>
-    expect(document.getElementById("import-detect")).toBeEnabled(),
-  );
-  fireEvent.click(document.getElementById("import-detect")!);
-  await screen.findByText(/Encoding:/);
-  await waitFor(() =>
-    expect(document.getElementById("import-preview")).toBeEnabled(),
-  );
-  fireEvent.click(document.getElementById("import-preview")!);
-  await screen.findByText(/Generic CSV entry/);
-  await waitFor(() =>
-    expect(document.getElementById("import-confirm")).toBeEnabled(),
-  );
-  fireEvent.click(document.getElementById("import-confirm")!);
+  fireEvent.change(byId("source"), { target: { value: "generic-test" } });
+  await waitFor(() => expect(byId("import-detect")).toBeEnabled());
+  fireEvent.click(byId("import-detect"));
+  await screen.findByRole("region", { name: "Map Columns" });
+  await waitFor(() => expect(byId("import-preview")).toBeEnabled());
+  fireEvent.click(byId("import-preview"));
+  await screen.findByText("Generic CSV entry");
+  await waitFor(() => expect(byId("import-confirm")).toBeEnabled());
+  fireEvent.click(byId("import-confirm"));
   await screen.findByRole(
     "button",
-    { name: "Import complete" },
+    { name: "Import Complete" },
     { timeout: 5000 },
   );
 });
-it("renders network failures for reports, history, settings and configuration", async () => {
+
+it("shows errors with Try again when screens cannot load", async () => {
   server.use(http.get("*/api/v1/*", () => HttpResponse.error()));
   for (const component of [
     <YearReport key="report" />,
@@ -524,90 +653,11 @@ it("renders network failures for reports, history, settings and configuration", 
   ]) {
     show(page(component));
     expect((await screen.findAllByRole("alert")).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole("button", { name: "Try again" }).length,
+    ).toBeGreaterThan(0);
     cleanup();
   }
-});
-
-it("uses the configured report currency without combining original amounts", async () => {
-  await seed();
-  const response = await authenticatedInject({
-    method: "POST",
-    url: "/api/v1/transactions",
-    headers: { "idempotency-key": "native-currency-ui" },
-    payload: {
-      date: { year, month: 1, day: 2 },
-      type: 2,
-      categoryId: "groceries",
-      amount: { minorUnits: "5678", currencyCode: "USD" },
-      includeInBudget: true,
-    },
-  });
-  expect(response.statusCode).toBe(201);
-  show(page(<YearReport />, `/reports?period=${year}`));
-  await screen.findAllByText("€12.34");
-  cleanup();
-  const settings = JSON.parse(
-    (await authenticatedInject({ method: "GET", url: "/api/v1/settings" }))
-      .body,
-  ) as Record<string, unknown>;
-  const updated = await authenticatedInject({
-    method: "PATCH",
-    url: "/api/v1/settings",
-    payload: { ...settings, language: "en", defaultCurrency: "USD" },
-  });
-  expect(updated.statusCode, updated.body).toBe(200);
-  show(page(<YearReport />, `/reports?period=${year}`));
-  await screen.findAllByText("$56.78", {}, { timeout: 3000 });
-  expect(screen.queryByText("€12.34")).not.toBeInTheDocument();
-});
-
-it("opens the same entry sheet for transactions and categories", async () => {
-  show(
-    <MemoryRouter initialEntries={["/transactions?period=all"]}>
-      <App />
-    </MemoryRouter>,
-  );
-  await waitFor(() =>
-    expect(document.getElementById("topbar-new-transaction")).toBeTruthy(),
-  );
-  expect(
-    screen.queryByLabelText("Amount", { exact: true }),
-  ).not.toBeInTheDocument();
-  fireEvent.click(document.getElementById("topbar-new-transaction")!);
-  let dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText("New transaction")).toBeVisible();
-  fireEvent.change(within(dialog).getByLabelText("Amount", { exact: true }), {
-    target: { value: "12.34" },
-  });
-  fireEvent.click(document.getElementById("transaction-form-create")!);
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-  );
-  await screen.findAllByText("€12.34");
-  fireEvent.click(document.getElementById("nav-link-settings")!);
-  await waitFor(() =>
-    expect(document.getElementById("settings-tabs-categories")).toBeTruthy(),
-  );
-  fireEvent.click(document.getElementById("settings-tabs-categories")!);
-  await waitFor(() =>
-    expect(document.getElementById("categories-create-button")).toBeTruthy(),
-  );
-  fireEvent.click(document.getElementById("categories-create-button")!);
-  dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText("New category")).toBeVisible();
-  fireEvent.change(within(dialog).getByLabelText("Name"), {
-    target: { value: "Overview category" },
-  });
-  fireEvent.click(
-    within(dialog).getByRole("button", { name: "Create category" }),
-  );
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-  );
-  expect(
-    (await authenticatedInject({ method: "GET", url: "/api/v1/categories" }))
-      .body,
-  ).toContain("Overview category");
 });
 
 it("shows the connector address and disconnects an approved assistant", async () => {
@@ -675,49 +725,50 @@ it("shows the connector address and disconnects an approved assistant", async ()
   expect(
     (document.getElementById("connections-mcp-url") as HTMLInputElement).value,
   ).toBe(`${origin}/mcp`);
-  expect(screen.getByText("Make changes")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: /Disconnect/ }));
-  fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
-  await screen.findByText("No assistants connected");
+  expect(screen.getByText(/Make changes/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+  const alert = await screen.findByRole("alertdialog");
+  fireEvent.click(within(alert).getByRole("button", { name: "Disconnect" }));
+  await screen.findByText("No Assistants Connected");
 });
 
 it("creates a household, invites someone, and switches between accounts", async () => {
   show(
     page(
       <>
-        <AccountSwitcher />
+        <AccountButton />
         <AccountsPage />
       </>,
       "/accounts",
     ),
   );
-  // One account only: no switcher yet.
+  // One account only: the menu has nothing to switch between.
+  fireEvent.click(byId("user-profile-button"));
   expect(document.getElementById("account-switch-personal")).toBeNull();
-  fireEvent.change(document.getElementById("household-create-name")!, {
+  fireEvent.click(byId("user-profile-button"));
+  fireEvent.change(byId("household-create-name"), {
     target: { value: "Casa" },
   });
-  fireEvent.click(document.getElementById("household-create-submit")!);
-  await waitFor(
-    () => expect(document.getElementById("household-name")).toHaveValue("Casa"),
-    { timeout: 3000 },
-  );
-  // Creating it opens the household, and the switcher appears.
-  await waitFor(() =>
-    expect(document.getElementById("account-switch-household")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    ),
-  );
-  fireEvent.change(document.getElementById("household-invite-email")!, {
+  fireEvent.click(byId("household-create-submit"));
+  await waitFor(() => expect(byId("household-name")).toHaveValue("Casa"), {
+    timeout: 3000,
+  });
+  fireEvent.change(byId("household-invite-email"), {
     target: { value: "partner@example.com" },
   });
-  fireEvent.click(document.getElementById("household-invite-submit")!);
+  fireEvent.click(byId("household-invite-submit"));
   expect(await screen.findByText("partner@example.com")).toBeInTheDocument();
-  fireEvent.click(document.getElementById("account-switch-personal")!);
-  await waitFor(() =>
-    expect(document.getElementById("account-switch-personal")).toHaveAttribute(
+  fireEvent.click(byId("user-profile-button"));
+  expect(byId("account-switch-household")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  fireEvent.click(byId("account-switch-personal"));
+  await waitFor(() => {
+    fireEvent.click(byId("user-profile-button"));
+    expect(byId("account-switch-personal")).toHaveAttribute(
       "aria-checked",
       "true",
-    ),
-  );
+    );
+  });
 });

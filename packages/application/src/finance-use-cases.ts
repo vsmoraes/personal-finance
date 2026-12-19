@@ -28,9 +28,11 @@ export interface FinanceUseCases {
   createTransaction(input: p.Transaction, key: string): Promise<p.Transaction>;
   updateTransaction(id: string, input: p.Transaction): Promise<p.Transaction>;
   recategorize(input: p.BulkRequest): Promise<void>;
+  deleteTransactions(input: p.BulkDeleteRequest): Promise<number>;
   previewRules(input: p.BulkRequest): Promise<p.RulePreviewResponse>;
   putBudget(year: string, month: string, input: p.Budget): Promise<p.Budget>;
   copyBudgets(input: p.BudgetCopyRequest): Promise<void>;
+  moveBudget(input: p.BudgetMoveRequest): Promise<p.Budget[]>;
   report(kind: ReportKind, request: p.ReportRequest): Promise<p.ReportResponse>;
   export(): Promise<p.FinanceResponse>;
 }
@@ -41,4 +43,9 @@ export interface ImportUseCases {
   confirm(id: string): Promise<p.ImportResponse>;
 }
 
-export type ReportKind = "dashboard" | "monthly" | "categories" | "forecast";
+export type ReportKind =
+  | "dashboard"
+  | "monthly"
+  | "categories"
+  | "daily"
+  | "forecast";

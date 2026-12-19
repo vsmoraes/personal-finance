@@ -1,25 +1,21 @@
-import {
-  DeleteOutlined,
-  HomeOutlined,
-  LogoutOutlined,
-  MailOutlined,
-  UserDeleteOutlined,
-} from "@ant-design/icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { type Account, type Invite, useAccounts } from "../shared/accounts.tsx";
 import { request } from "../shared/api.ts";
+import { FieldRow } from "../shared/forms.tsx";
+import { ErrorNotice } from "../shared/ui.tsx";
 import {
-  App as AntApp,
   Avatar,
   Button,
-  Input,
-  Modal,
-  Typography,
-} from "../shared/design-system.tsx";
-import { SettingsTabs } from "../shared/section-tabs.tsx";
-import { ErrorNotice, PageTitle } from "../shared/ui.tsx";
+  Card,
+  List,
+  Page,
+  Row,
+  Section,
+} from "../ui/components.tsx";
+import { Icon } from "../ui/icons.tsx";
+import { Alert, useToast } from "../ui/overlays.tsx";
 
 type Confirm = {
   id: string;
@@ -29,7 +25,7 @@ type Confirm = {
   run: () => Promise<void>;
 };
 
-/** Settings › Accounts: the household, invites, and deleting your account. */
+/** Settings › Household: sharing, invites, and deleting your account. */
 export function AccountsPage() {
   const { t } = useTranslation();
   const accounts = useAccounts();
@@ -49,59 +45,55 @@ export function AccountsPage() {
     }
   }
   return (
-    <>
-      <PageTitle title={t("settings")} subtitle={t("accountsDescription")} />
-      <SettingsTabs />
-      <div className="finance-report-stack">
-        {error ? <ErrorNotice error={error} /> : null}
-        {accounts.invites.length > 0 && (
-          <InviteList
-            invites={accounts.invites}
-            blocked={Boolean(accounts.household)}
-            onAnswer={(invite, accept) =>
-              act(async () => {
-                await request(
-                  `invites/${invite.id}/${accept ? "accept" : "decline"}`,
-                  "POST",
-                );
-                if (accept) accounts.switchTo(invite.householdId);
-              })
-            }
-          />
-        )}
-        {accounts.household ? (
-          <Household
-            household={accounts.household}
-            me={accounts.user.id}
-            busy={busy}
-            act={act}
-            confirm={setConfirm}
-          />
-        ) : (
-          <CreateHousehold
-            busy={busy}
-            onCreate={(name) =>
-              act(async () => {
-                const created = (await request("households", "POST", {
-                  name,
-                })) as { id: string };
-                accounts.switchTo(created.id);
-              })
-            }
-          />
-        )}
-        <section className="finance-surface" id="account-delete">
-          <div className="finance-surface-head">
-            <span className="finance-surface-title">
-              {t("deleteMyAccount")}
-            </span>
-          </div>
-          <p className="finance-form-help">{t("deleteMyAccountHelp")}</p>
-          <Button
+    <Page
+      id="page-accounts"
+      back={{ to: "/settings", label: t("settings") }}
+      title={t("household")}
+      subtitle={t("accountsDescription")}
+    >
+      {error ? <ErrorNotice error={error} /> : null}
+      {accounts.invites.length > 0 ? (
+        <InviteList
+          invites={accounts.invites}
+          blocked={Boolean(accounts.household)}
+          onAnswer={(invite, accept) =>
+            act(async () => {
+              await request(
+                `invites/${invite.id}/${accept ? "accept" : "decline"}`,
+                "POST",
+              );
+              if (accept) accounts.switchTo(invite.householdId);
+            })
+          }
+        />
+      ) : null}
+      {accounts.household ? (
+        <Household
+          household={accounts.household}
+          me={accounts.user.id}
+          busy={busy}
+          act={act}
+          confirm={setConfirm}
+        />
+      ) : (
+        <CreateHousehold
+          busy={busy}
+          onCreate={(name) =>
+            act(async () => {
+              const created = (await request("households", "POST", {
+                name,
+              })) as { id: string };
+              accounts.switchTo(created.id);
+            })
+          }
+        />
+      )}
+      <Section footer={t("deleteMyAccountHelp")} id="account-delete">
+        <List>
+          <Row
             id="account-delete-button"
-            danger
-            className="finance-danger-button"
-            icon={<UserDeleteOutlined />}
+            tone="destructive"
+            title={t("deleteMyAccount")}
             onClick={() =>
               setConfirm({
                 id: "account-delete-confirm",
@@ -114,30 +106,24 @@ export function AccountsPage() {
                 },
               })
             }
-          >
-            {t("deleteMyAccount")}
-          </Button>
-        </section>
-      </div>
-      <Modal
-        title={confirm?.title}
+          />
+        </List>
+      </Section>
+      <Alert
         open={Boolean(confirm)}
-        onCancel={() => setConfirm(undefined)}
-        onOk={() => {
+        title={confirm?.title ?? ""}
+        message={confirm?.body ?? ""}
+        confirmLabel={confirm?.action ?? ""}
+        confirmId={confirm?.id ?? "confirm"}
+        cancelLabel={t("cancel")}
+        onConfirm={() => {
           const chosen = confirm;
           setConfirm(undefined);
           if (chosen) void act(chosen.run);
         }}
-        okText={confirm?.action}
-        cancelText={t("cancel")}
-        okButtonProps={{
-          ...(confirm ? { id: confirm.id } : {}),
-          danger: true,
-        }}
-      >
-        <Typography.Paragraph>{confirm?.body}</Typography.Paragraph>
-      </Modal>
-    </>
+        onCancel={() => setConfirm(undefined)}
+      />
+    </Page>
   );
 }
 
@@ -152,49 +138,53 @@ function InviteList({
 }) {
   const { t } = useTranslation();
   return (
-    <section className="finance-surface" id="account-invites">
-      <div className="finance-surface-head">
-        <span className="finance-surface-title">{t("householdInvites")}</span>
-      </div>
-      {blocked && <p className="finance-form-help">{t("leaveToJoin")}</p>}
-      <div className="finance-category-list">
+    <Section
+      title={t("householdInvites")}
+      id="account-invites"
+      {...(blocked ? { footer: t("leaveToJoin") } : {})}
+    >
+      <List tiles>
         {invites.map((invite) => (
-          <div
-            className="finance-category-list-row"
+          <Row
             key={invite.id}
             id={`invite-${invite.id}`}
-          >
-            <span className="finance-connection-mark" aria-hidden>
-              <HomeOutlined />
-            </span>
-            <div className="finance-category-list-main">
-              <strong>{invite.householdName}</strong>
-              <small>
-                {invite.invitedBy
-                  ? t("invitedBy", { name: invite.invitedBy })
-                  : t("invitedToHousehold")}
-              </small>
-            </div>
-            <div className="finance-row-actions">
-              <Button
-                id={`invite-decline-${invite.id}`}
-                onClick={() => void onAnswer(invite, false)}
-              >
-                {t("decline")}
-              </Button>
-              <Button
-                id={`invite-accept-${invite.id}`}
-                type="primary"
-                disabled={blocked}
-                onClick={() => void onAnswer(invite, true)}
-              >
-                {t("accept")}
-              </Button>
-            </div>
-          </div>
+            wrap
+            leading={
+              <span className="tile is-neutral" aria-hidden>
+                <Icon name="home" size={18} />
+              </span>
+            }
+            title={invite.householdName}
+            subtitle={
+              invite.invitedBy
+                ? t("invitedBy", { name: invite.invitedBy })
+                : t("invitedToHousehold")
+            }
+            below={
+              <span className="row-full row-actions">
+                <Button
+                  id={`invite-decline-${invite.id}`}
+                  variant="gray"
+                  size="small"
+                  onClick={() => void onAnswer(invite, false)}
+                >
+                  {t("decline")}
+                </Button>
+                <Button
+                  id={`invite-accept-${invite.id}`}
+                  variant="filled"
+                  size="small"
+                  disabled={blocked}
+                  onClick={() => void onAnswer(invite, true)}
+                >
+                  {t("accept")}
+                </Button>
+              </span>
+            }
+          />
         ))}
-      </div>
-    </section>
+      </List>
+    </Section>
   );
 }
 
@@ -208,38 +198,45 @@ function CreateHousehold({
   const { t } = useTranslation();
   const [name, setName] = useState("");
   return (
-    <section className="finance-surface" id="household-create">
-      <div className="finance-surface-head">
-        <span className="finance-surface-title">{t("household")}</span>
-      </div>
-      <p className="finance-form-help">{t("householdCreateHelp")}</p>
+    <Section
+      title={t("household")}
+      footer={t("householdCreateHelp")}
+      id="household-create"
+    >
       <form
-        className="finance-inline-form"
+        className="page-stack"
+        style={{ gap: 12 }}
         onSubmit={(event) => {
           event.preventDefault();
           if (name.trim()) void onCreate(name.trim());
         }}
       >
-        <Input
-          id="household-create-name"
-          aria-label={t("householdName")}
-          placeholder={t("householdNamePlaceholder")}
-          value={name}
-          maxLength={60}
-          onChange={(event) => setName(event.target.value)}
-        />
+        <List>
+          <FieldRow label={t("householdName")} htmlFor="household-create-name">
+            <input
+              id="household-create-name"
+              className="row-input"
+              placeholder={t("householdNamePlaceholder")}
+              value={name}
+              maxLength={60}
+              autoComplete="off"
+              onChange={(event) => setName(event.target.value)}
+            />
+          </FieldRow>
+        </List>
         <Button
           id="household-create-submit"
-          type="primary"
-          htmlType="submit"
-          icon={<HomeOutlined />}
+          type="submit"
+          variant="filled"
+          size="large"
+          wide
           loading={busy}
           disabled={!name.trim()}
         >
           {t("createHousehold")}
         </Button>
       </form>
-    </section>
+    </Section>
   );
 }
 
@@ -257,145 +254,163 @@ function Household({
   confirm: (value: Confirm) => void;
 }) {
   const { t } = useTranslation();
-  const { message } = AntApp.useApp();
+  const toast = useToast();
   const [name, setName] = useState(household.name);
   const [email, setEmail] = useState("");
   const base = `accounts/${household.id}`;
+  const renamed = name.trim() && name.trim() !== household.name;
   return (
-    <section className="finance-surface" id="household">
-      <div className="finance-surface-head">
-        <span className="finance-surface-title">{t("household")}</span>
-      </div>
-      <p className="finance-form-help">{t("householdHelp")}</p>
-      <form
-        className="finance-inline-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void act(() => request(base, "PATCH", { name: name.trim() }));
-        }}
-      >
-        <Input
-          id="household-name"
-          aria-label={t("householdName")}
-          value={name}
-          maxLength={60}
-          onChange={(event) => setName(event.target.value)}
-        />
-        <Button
-          id="household-rename"
-          htmlType="submit"
-          disabled={busy || !name.trim() || name.trim() === household.name}
+    <>
+      <Section footer={t("householdHelp")} id="household">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (renamed)
+              void act(() => request(base, "PATCH", { name: name.trim() }));
+          }}
         >
-          {t("save")}
-        </Button>
-      </form>
-
-      <h3 className="finance-subheading">{t("members")}</h3>
-      <div className="finance-category-list" id="household-members">
-        {household.members.map((member) => (
-          <div
-            className="finance-category-list-row"
-            key={member.id}
-            id={`household-member-${member.id}`}
-          >
-            <Avatar src={member.pictureUrl || undefined} size={36}>
-              {member.displayName.charAt(0).toUpperCase()}
-            </Avatar>
-            <div className="finance-category-list-main">
-              <strong>
-                {member.displayName}
-                {member.id === me ? ` (${t("you")})` : ""}
-              </strong>
-            </div>
-            {member.id !== me && (
-              <Button
-                id={`household-remove-${member.id}`}
-                danger
-                className="finance-danger-button"
-                onClick={() =>
-                  confirm({
-                    id: "household-remove-confirm",
-                    title: t("removeMemberTitle", { name: member.displayName }),
-                    body: t("removeMemberHelp"),
-                    action: t("remove"),
-                    run: async () => {
-                      await request(`${base}/members/${member.id}`, "DELETE");
-                    },
-                  })
-                }
-              >
-                {t("remove")}
-              </Button>
-            )}
-          </div>
-        ))}
-        {household.invites.map((invite) => (
-          <div
-            className="finance-category-list-row"
-            key={invite.id}
-            id={`household-invite-${invite.id}`}
-          >
-            <span className="finance-connection-mark" aria-hidden>
-              <MailOutlined />
-            </span>
-            <div className="finance-category-list-main">
-              <strong>{invite.email}</strong>
-              <small>{t("invitePending")}</small>
-            </div>
-            <Button
-              id={`household-cancel-invite-${invite.id}`}
-              onClick={() =>
-                void act(() =>
-                  request(`${base}/invites/${invite.id}`, "DELETE"),
-                )
+          <List>
+            <FieldRow label={t("householdName")} htmlFor="household-name">
+              <input
+                id="household-name"
+                className="row-input"
+                value={name}
+                maxLength={60}
+                autoComplete="off"
+                onChange={(event) => setName(event.target.value)}
+              />
+              {renamed ? (
+                <Button
+                  id="household-rename"
+                  type="submit"
+                  variant="plain"
+                  size="small"
+                  disabled={busy}
+                >
+                  {t("save")}
+                </Button>
+              ) : null}
+            </FieldRow>
+          </List>
+        </form>
+      </Section>
+      <Section title={t("members")} id="household-members">
+        <List tiles>
+          {household.members.map((member) => (
+            <Row
+              key={member.id}
+              id={`household-member-${member.id}`}
+              leading={
+                <Avatar
+                  name={member.displayName}
+                  size={30}
+                  {...(member.pictureUrl ? { src: member.pictureUrl } : {})}
+                />
               }
-            >
-              {t("cancelInvite")}
-            </Button>
-          </div>
-        ))}
-      </div>
-
-      <h3 className="finance-subheading">{t("inviteSomeone")}</h3>
-      <p className="finance-form-help">{t("inviteHelp")}</p>
-      <form
-        className="finance-inline-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const address = email.trim();
-          if (!address) return;
-          void act(async () => {
-            await request(`${base}/invites`, "POST", { email: address });
-            setEmail("");
-            void message.success(t("inviteSent"));
-          });
-        }}
-      >
-        <Input
-          id="household-invite-email"
-          type="email"
-          inputMode="email"
-          autoComplete="off"
-          aria-label={t("email")}
-          placeholder={t("emailPlaceholder")}
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-        <Button
-          id="household-invite-submit"
-          type="primary"
-          htmlType="submit"
-          icon={<MailOutlined />}
-          disabled={busy || !email.trim()}
+              title={`${member.displayName}${member.id === me ? ` (${t("you")})` : ""}`}
+              {...(member.id !== me
+                ? {
+                    trailing: (
+                      <Button
+                        id={`household-remove-${member.id}`}
+                        variant="danger-plain"
+                        size="small"
+                        onClick={() =>
+                          confirm({
+                            id: "household-remove-confirm",
+                            title: t("removeMemberTitle", {
+                              name: member.displayName,
+                            }),
+                            body: t("removeMemberHelp"),
+                            action: t("remove"),
+                            run: async () => {
+                              await request(
+                                `${base}/members/${member.id}`,
+                                "DELETE",
+                              );
+                            },
+                          })
+                        }
+                      >
+                        {t("remove")}
+                      </Button>
+                    ),
+                  }
+                : {})}
+            />
+          ))}
+          {household.invites.map((invite) => (
+            <Row
+              key={invite.id}
+              id={`household-invite-${invite.id}`}
+              leading={
+                <span className="tile is-neutral" aria-hidden>
+                  <Icon name="clock" size={18} />
+                </span>
+              }
+              title={invite.email}
+              subtitle={t("invitePending")}
+              trailing={
+                <Button
+                  id={`household-cancel-invite-${invite.id}`}
+                  variant="plain"
+                  size="small"
+                  onClick={() =>
+                    void act(() =>
+                      request(`${base}/invites/${invite.id}`, "DELETE"),
+                    )
+                  }
+                >
+                  {t("cancelInvite")}
+                </Button>
+              }
+            />
+          ))}
+        </List>
+      </Section>
+      <Section title={t("inviteSomeone")} footer={t("inviteHelp")}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const address = email.trim();
+            if (!address) return;
+            void act(async () => {
+              await request(`${base}/invites`, "POST", { email: address });
+              setEmail("");
+              toast.show(t("inviteSent"));
+            });
+          }}
         >
-          {t("invite")}
-        </Button>
-      </form>
-
-      <div className="finance-danger-row">
-        <Button
+          <List>
+            <FieldRow label={t("email")} htmlFor="household-invite-email">
+              <input
+                id="household-invite-email"
+                className="row-input"
+                type="email"
+                inputMode="email"
+                autoComplete="off"
+                placeholder={t("emailPlaceholder")}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+              <Button
+                id="household-invite-submit"
+                type="submit"
+                variant="plain"
+                size="small"
+                disabled={busy || !email.trim()}
+              >
+                {t("invite")}
+              </Button>
+            </FieldRow>
+          </List>
+        </form>
+      </Section>
+      <List>
+        <Row
           id="household-leave"
-          icon={<LogoutOutlined />}
+          tone="destructive"
+          title={t("leaveHousehold")}
           onClick={() =>
             confirm({
               id: "household-leave-confirm",
@@ -410,14 +425,11 @@ function Household({
               },
             })
           }
-        >
-          {t("leaveHousehold")}
-        </Button>
-        <Button
+        />
+        <Row
           id="household-delete"
-          danger
-          className="finance-danger-button"
-          icon={<DeleteOutlined />}
+          tone="destructive"
+          title={t("deleteHousehold")}
           onClick={() =>
             confirm({
               id: "household-delete-confirm",
@@ -429,15 +441,13 @@ function Household({
               },
             })
           }
-        >
-          {t("deleteHousehold")}
-        </Button>
-      </div>
-    </section>
+        />
+      </List>
+    </>
   );
 }
 
-/** Shown on the Overview until each household invite is answered. */
+/** Shown on Summary until each household invite is answered. */
 export function InviteBanner() {
   const { t } = useTranslation();
   const accounts = useAccounts();
@@ -459,37 +469,43 @@ export function InviteBanner() {
     }
   }
   return (
-    <section
-      className="finance-callout finance-invite-banner"
-      id="invite-banner"
-      role="status"
-    >
-      <HomeOutlined aria-hidden className="finance-invite-icon" />
-      <div className="finance-invite-text">
-        <strong>
-          {invite.invitedBy
-            ? t("inviteBanner", {
-                name: invite.invitedBy,
-                household: invite.householdName,
-              })
-            : t("inviteBannerAnonymous", { household: invite.householdName })}
-        </strong>
-        <small>{blocked ? t("leaveToJoin") : t("inviteBannerHelp")}</small>
-        {error ? <ErrorNotice error={error} /> : null}
+    <Card id="invite-banner">
+      <div className="attention-head" role="status">
+        <span className="tile is-44 is-neutral" aria-hidden>
+          <Icon name="home" size={24} />
+        </span>
+        <div className="row-main">
+          <p className="t-headline">
+            {invite.invitedBy
+              ? t("inviteBanner", {
+                  name: invite.invitedBy,
+                  household: invite.householdName,
+                })
+              : t("inviteBannerAnonymous", { household: invite.householdName })}
+          </p>
+          <p className="t-subhead secondary">
+            {blocked ? t("leaveToJoin") : t("inviteBannerHelp")}
+          </p>
+        </div>
       </div>
-      <div className="finance-row-actions">
-        <Button id="invite-banner-decline" onClick={() => void answer(false)}>
+      {error ? <ErrorNotice error={error} /> : null}
+      <div className="row-actions" style={{ marginTop: 14 }}>
+        <Button
+          id="invite-banner-decline"
+          variant="gray"
+          onClick={() => void answer(false)}
+        >
           {t("decline")}
         </Button>
         <Button
           id="invite-banner-accept"
-          type="primary"
+          variant="filled"
           disabled={blocked}
           onClick={() => void answer(true)}
         >
-          {t("accept")}
+          {t("join")}
         </Button>
       </div>
-    </section>
+    </Card>
   );
 }

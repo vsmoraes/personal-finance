@@ -1,57 +1,116 @@
-# Lume design system
+# Design system
 
-One calm, consistent system for every screen, in the spirit of Apple's own apps: a soft wash of the theme's accent behind frosted-glass surfaces, large bold titles, big figures, filled category icons, and spring motion.
+Personal Finance uses its own small design system, built for this app and nothing else. It has no UI library underneath: tokens are CSS custom properties, components are plain React, charts are hand-drawn SVG. Everything here is also laid out visually, component by component, on the design canvas the redesign was reviewed on.
+
+![Summary, Transactions, Budgets and Plan in light and dark](screenshots/redesign/overview.png)
 
 ## Principles
 
-Every screen follows these rules. Check new UI against them before adding anything feature-specific.
+1. **Each colour has one job.** Green means you can tap it. Red means a problem or a loss. A category colour means that category and nothing else. Everything else is grey. Income gets a plus sign, not a colour.
+2. **Content first, chrome floats.** Screens are inset grouped lists and cards on a grey background. Only things that float above content (the tab bar, the add button, the toolbar buttons, menus, toasts) are glass.
+3. **One way to do each thing.** Adding a transaction is always the green + beside the tab bar. Everything that is not one of the four tabs is in the avatar menu. Creating and editing open the same sheet. Destructive actions always ask first, with Cancel and a red button.
+4. **Say it in words.** "€112.00 over", "About €198 a day for the next 12 days", "€12,000 less than without the New Car what-if". A number alone is never the whole message.
+5. **Loading looks like the content.** Screens show skeletons in the shape of what is coming, never a spinner in the middle of the page.
+6. **Big numbers must not break.** Hero amounts shrink to fit, chart axes scale to any amount, and every single-column layout is checked at 320px wide.
 
-1. **One name per thing.** A page, its navigation item, its button and its sheet title use the same word ("Budgets", "New budget", "Edit budget"). Labels live in `apps/web/src/locales/*.json`; reuse a key rather than writing a near-synonym.
-2. **The category is a transaction's face.** A transaction, budget, rule or report row is identified by its category's icon and colour (`CategoryBadge`). The person who added an entry is a secondary detail, shown only when more than one person has added entries.
-3. **Every money screen states its period, with the same control.** Use `PeriodPicker` (‹ December 2026 ›, plus Month / Year / All where they make sense) in the page header. The selected period lives in the URL (`?period=2026-12`, `?period=2026`, `?period=all`) so links, reloads and Back keep it.
-4. **One way to create, view and edit.** Every entity opens in `EntryDrawer`: a right-hand drawer on wide screens and a bottom sheet on phones. Titles follow "New …" / "Edit …". Opening a row goes straight to its edit form. The form footer is sticky: a destructive action on the left, Cancel and the primary action on the right.
-5. **Money reads the same everywhere.** Income is green, expenses are neutral ink, and red is reserved for overspending and negative net savings. Budget status is always words from `BudgetStatus` ("€42 under", "€20 over", "On budget"), never a bare signed number. Amounts use tabular figures.
-6. **Every list has the same anatomy.** A toolbar (search, filters, count) sits inside the list's surface, rows follow, and an `EmptyState` says what the list is for and offers its first action.
+## Source
 
-## Source of truth
-
-- `apps/web/src/design-system.scss` holds the tokens and shared component styles. `apps/web/src/styles.scss` holds page layout and feature geometry and uses only tokens from the design-system file.
-- `apps/web/src/shared/design-system.tsx` is the Ant Design entry point and theme configuration, including `semanticColors()` for income, expense, over and under. Application UI imports Ant Design components from this file.
-- `apps/web/src/shared/forms.tsx` owns form-field composition, validation presentation, React Hook Form bindings and the sticky `FormActions` footer.
-- Shared building blocks: `PageTitle`, `StatCard`, `Amount`, `Ring` and `MonthBars` (`shared/ui/visuals.tsx`), `EmptyState`, `NotFound` (`shared/ui/`), `PeriodPicker` and `usePeriod` (`shared/period.tsx`), `BudgetStatus` and `useMoney` (`shared/money.tsx`), `CategoryBadge` and `categoryAppearance` (`shared/category-icons.tsx`), `SettingsTabs` and `ReportTabs` (`shared/section-tabs.tsx`), and the charts in `features/charts.tsx`.
+| File                                     | What it holds                                                                                                                                |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/ui/tokens.css`             | Every colour, font, radius and spacing token, for light and dark, plus the ten category colours.                                             |
+| `apps/web/src/ui/components.css`         | Styles for every component. Uses only tokens.                                                                                                |
+| `apps/web/src/ui/app.css`                | The few layouts used on one screen only (login, the account button, Needs Attention).                                                        |
+| `apps/web/src/ui/components.tsx`         | Buttons, page, sections, lists, rows, controls, progress bars, empty states and skeletons.                                                   |
+| `apps/web/src/ui/overlays.tsx`           | Sheet, alert, menu and toasts.                                                                                                               |
+| `apps/web/src/ui/charts.tsx`             | Pace chart, forecast chart and year bars.                                                                                                    |
+| `apps/web/src/ui/icons.tsx`              | Line symbols on a 24-point grid.                                                                                                             |
+| `packages/domain/src/appearance.ts`      | The category palette, the symbols a category can use, and how each built-in category looks. Shared by the app, the seed and assistant tools. |
+| `apps/web/src/shared/category-icons.tsx` | `CategoryTile` and `categoryAppearance`, which also maps categories saved before the redesign onto the palette.                              |
 
 ## Foundations
 
-| Token                           | Value                                                 |
-| ------------------------------- | ----------------------------------------------------- |
-| Typeface                        | System font (SF Pro on Apple devices), Inter fallback |
-| Control height (sm / md / lg)   | 32px / 42px / 50px                                    |
-| Radius (control / card / sheet) | 12px / 24px / 30px                                    |
-| Spacing scale                   | 4px steps (`--ds-space-*`)                            |
-| Page title                      | 34px bold (32px on phones)                            |
-| Hero figure                     | 46px, cents smaller                                   |
-| Stat value                      | 26px, shrinks to fit its card                         |
-| Body / caption                  | 15px / 13px                                           |
-| Motion                          | Spring curve `--ds-ease-spring`; press scales to 0.97 |
+### Colour
 
-The page background is a fixed wash made from the theme's accent colours (`--ds-wash-*`), so light, dark and custom themes each tint the glass. Glass comes in three strengths, all mixed from `--ds-surface-base`: panel (cards, tiles, sidebar), sheet (drawers and bottom sheets, thicker in dark mode) and solid (menus and dropdowns). Glass is never nested inside glass. Dialogs and the sticky button bar of a sheet are opaque, because a blur cannot show through another blur and text must not ghost. With `prefers-reduced-transparency` every surface becomes solid. Muted text uses `--ds-muted`, chosen to meet WCAG AA on surfaces in both themes.
+| Token                            | Light                 | Dark              | Job                                      |
+| -------------------------------- | --------------------- | ----------------- | ---------------------------------------- |
+| `--action`                       | #34C759               | #30D158           | Fill of things you tap: + , ✓, switches. |
+| `--action-text`                  | #008932               | #30D158           | Text of things you tap.                  |
+| `--action-tint`                  | rgba(52,199,89,.15)   | same              | Tinted buttons and the chosen chip.      |
+| `--alert` / `--alert-text`       | #FF383C / #E9152D     | #FF383C / #FF6165 | Over budget, losses, destructive.        |
+| `--background`                   | #F2F2F7               | #000000           | Page.                                    |
+| `--surface`                      | #FFFFFF               | #1C1C1E           | Cards, lists, sheets.                    |
+| `--label` and two lighter labels | system greys          | system greys      | All other text.                          |
+| `--fill`                         | rgba(118,118,128,.12) | same, stronger    | Controls, chips, skeletons.              |
 
-Form labels sit above their controls at every width. Helper text uses the muted token and errors the over/danger token. Focus has a visible accent ring, and reduced-motion preferences disable transitions. On touch devices, editable controls and dropdown text use at least 16px type so mobile Safari does not zoom when a field receives focus. The viewport remains user-scalable.
+The ten category colours are brown, orange, purple, blue, yellow, indigo, teal, cyan, mint and gray. Green, red and pink are left out so a category never looks like a button or a warning. Symbols on a tile are white, except dark on yellow. A category stores the light hex; dark mode shows its dark partner.
 
-## Navigation
+### Type
 
-Wide screens have a glass sidebar: the brand, a "New transaction" button, Overview, Transactions, Budgets, Reports and Import, an Organization group (Categories, Recurring commitments, Categorization rules, What-if plans, Connected apps, Settings) and the account at the bottom. Settings groups General, Categories, Recurring commitments, Categorization rules and What-if plans as tabs (`SettingsTabs`). Reports groups the Year view and By category view as tabs (`ReportTabs`). Under 820px the sidebar is replaced by a header with the brand and the account avatar, and a floating capsule tab bar offers Overview, Transactions, a central "+" for a new transaction, Budgets and Reports. The avatar opens the More sheet with every other destination and Sign out.
+The system font for text and its rounded variant, with tabular figures, for money.
 
-The new-transaction sheet leads with an Expense/Income switch, a large centred amount typed with the system decimal keyboard, and chips for the most-used categories; it shows how much of that category's budget will be left. On phones, sheet forms are iOS-style grouped lists: label on the left, value on the right.
+| Style       | Size / line | Weight   |
+| ----------- | ----------- | -------- |
+| Large Title | 34 / 41     | bold     |
+| Title 1     | 28 / 34     | regular  |
+| Title 2     | 22 / 28     | bold     |
+| Title 3     | 20 / 25     | semibold |
+| Headline    | 17 / 22     | semibold |
+| Body        | 17 / 22     | regular  |
+| Callout     | 16 / 21     | regular  |
+| Subhead     | 15 / 20     | regular  |
+| Footnote    | 13 / 18     | regular  |
+| Caption 1   | 12 / 16     | regular  |
+| Caption 2   | 11 / 13     | regular  |
+
+Money: entry 60, hero 52 with the currency symbol at half size in a secondary label, total 34, row 17 semibold with no symbol, detail 15. Phones never get an input under 16px, so they never zoom.
+
+### Shape and space
+
+Radii: tile 8, keyboard key 10, small control 17, control 22, card 26, tab bar 31, sheet 38. Spacing steps: 4, 8, 12, 16, 24, 32, 44. Glass is blur 18 with 180% saturation over 66% white (dark: 62% near-black), only for floating controls.
+
+### Writing
+
+Title Case for titles, buttons and section headers in English; sentence case for everything else, and for every title in Spanish and Portuguese. A button says what it does ("Move €50 from Groceries"), and the toast after it uses the same verb ("Moved €50 from Groceries to Dining for this month"). Errors say what happened and what to do, without apologising.
+
+## Components
+
+- **Page**: large title, optional subtitle or a title that opens a menu (the month on Summary, Transactions and Budgets; the year on Plan), and up to two glass buttons at the top right. The add button is never in the top bar.
+- **Tab bar**: floating glass capsule with Summary, Transactions, Budgets and Plan, and a separate 62px green + for New Transaction.
+- **Avatar menu**: account switching (when there is a household), Household, Settings, Connected Apps and Sign Out in red.
+- **Lists**: inset grouped, with hairlines that start where the text starts after a tile. Rows can carry a subtitle, a trailing value, a chevron, or a progress bar underneath.
+- **Sheets**: ✕ on the left, the title, a green ✓ on the right that stays grey until the form is valid. The first field is focused. Escape and the scrim close them.
+- **Alerts**: a title, one line of consequence, Cancel and a red action.
+- **Menus**: glass, with headings, separators, a check mark for the current choice and red for destructive items. Arrow keys move through them.
+- **Toasts**: small glass messages above the tab bar, with an optional Undo, that slip away after a few seconds.
+- **Controls**: segmented control, switch, stepper, native select with a chevron, search field, chips, the month picker, colour swatches and symbol picker.
+- **Progress bar**: the category colour up to the limit, then red after a small gap for the part over.
+- **Empty states**: a symbol, a title, one sentence, and the first action.
+- **Skeletons**: `SkeletonList` (rows with or without tiles and bars), `SkeletonHero`, `SkeletonChart`, `SkeletonFigures` and `SkeletonScreen` for app start. Each group is announced once as loading; the blocks themselves are hidden from assistive tech. They shimmer unless reduced motion is on.
 
 ## Charts
 
-Charts share one style: light horizontal gridlines, compact currency axis labels in the muted colour, a tooltip, and legends that match series colours. Income bars use the income colour and expense bars the neutral expense colour; forecast months are drawn at reduced opacity. Net savings bars are green above zero and red below. The Overview hero shows what was saved this period with twelve month bars, the selected month highlighted. Budgets use rings in the category colour that turn red past 100%.
+All charts are SVG with a text label for assistive tech, scale to any amount, and draw text in label colours, never series colours.
 
-## Themes
+- **Pace**: cumulative spending that counts toward budgets, against a dashed even-pace line, with Today marked. Fed by one call to `GET /reports/daily`.
+- **Forecast**: cumulative savings across the year, dashed without the chosen what-if and solid with it, with a wedge between them. Fed by one call to `GET /reports/forecast`, which returns both lines and every what-if's effect.
+- **Year bars**: money in (tertiary label) and spending (label) for each month; forecast months lighter.
+- **Where it went**: category-coloured bars, longest first.
 
-Light and dark palettes are selected with `data-ds-tone` on the document root. The `system` setting follows the operating system. A custom theme uses its saved background, surface, primary and secondary accents, navigation accents, and light/dark mode. Theme changes preview live on the Settings page and become permanent on Save. Foreground text on primary buttons is calculated from the chosen accent for contrast.
+## Screens
 
-## Authentication surface
+- **Summary**: Left to Spend with the pace chart, Needs Attention (an overspent category, with a one-tap move from a category that has room, for this month only), the three budgets closest to their limit, and recent transactions.
+- **Transactions**: search, All / Expenses / Income, a filter sheet for category, amount and order, totals for everything that matches, day groups, and Load More.
+- **Budgets**: the month's total with what is left and days to go, every budgeted category with its bar, and Not Budgeted categories with Set Budget.
+- **Plan**: savings by the end of the year, what-ifs (one on at a time, each showing its effect), the costs that repeat every month, month-by-month bars with a table on request, and where the money went.
+- **Settings**: appearance and preferences that save as you change them, then Categories, Rules, Repeating Costs, What-Ifs, Import, Household and Connected Apps.
 
-The sign-in page uses a glass card on the accent-lit canvas with the same brand mark as the top bar. The Google sign-in control is rendered by Google Identity Services inside the card; it is intentionally not recreated with local button styles.
+## API support for the screens
+
+The redesign added three things to the API so no screen needs more than a handful of calls, and made each available to assistants too:
+
+- `GET /api/v1/reports/daily?year&month` returns one row per day with `budgetedExpenses`, the spending that counts toward budgets. Monthly and category rows carry it as well. Assistants see the pace in `get_budget_status`.
+- `POST /api/v1/budgets/move` moves part of one category's budget to another for a single month, in one transaction. Assistants use `move_budget`.
+- `GET /api/v1/reports/forecast` also returns `baseline` (the year without the chosen what-if) and `scenarioImpacts` (each what-if's effect on the year). Assistants see both in `get_forecast`.
+- `POST /api/v1/transactions/bulk-delete` deletes up to 500 transactions together, or none if any changed. Assistants pass `ids` to `delete_transaction`.
+
+Reports also read each month and category from an index built once per request instead of scanning every transaction for each one, and copying budgets and previewing rules load their lists once.

@@ -1,15 +1,10 @@
-import { fromJson, type JsonValue, toJson } from "@bufbuild/protobuf";
-import dayjs from "dayjs";
-import { Fragment, useState } from "react";
-import { useForm } from "react-hook-form";
+import { create, fromJson, type JsonValue, toJson } from "@bufbuild/protobuf";
+import { useEffect, useId, useState } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
 
 import * as p from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
-import {
-  decimalAmount,
-  parseAmount,
-} from "../../../../packages/domain/src/money.ts";
+import { decimalAmount } from "../../../../packages/domain/src/money.ts";
 import {
   categoryName,
   request,
@@ -17,164 +12,219 @@ import {
   useResources,
   useSettings,
 } from "../shared/api.ts";
-import { CategoryBadge } from "../shared/category-icons.tsx";
 import {
-  App as AntApp,
-  Button,
-  Checkbox,
-  DatePicker,
-  Form,
-  Input,
-  Select,
-  Typography,
-} from "../shared/design-system.tsx";
+  categoryAppearance,
+  CategoryTile,
+  paletteHex,
+} from "../shared/category-icons.tsx";
 import {
+  ColorField,
   Field,
-  FormActions,
-  FormField,
-  FormFields,
+  FieldRow,
+  MonthField,
   type Option,
+  type OptionGroup,
+  SymbolField,
 } from "../shared/forms.tsx";
+import { parseTyped, typedAmount } from "../shared/money.tsx";
 import { ErrorNotice } from "../shared/ui.tsx";
+import { Button, List, Section, Select, Switch } from "../ui/components.tsx";
+import { Alert, Sheet, useToast } from "../ui/overlays.tsx";
+
 export type Resource =
   | "categories"
   | "budgets"
   | "recurring-commitments"
   | "categorization-rules"
   | "scenarios";
-type Values = Record<string, string | boolean>;
-type FieldDefinition = {
-  key: string;
-  type?: string;
-  required?: boolean;
-  options?: Option[];
-  help?: string;
-};
+
 export type Entity =
   | p.Category
   | p.Budget
   | p.RecurringCommitment
   | p.CategorizationRule
   | p.Scenario;
-function fields(
-  resource: Resource,
-  categoryOptions: Option[],
-  budgetCategoryOptions: Option[],
-  t: (key: string) => string,
-): FieldDefinition[] {
-  const name = { key: "name", required: true };
-  const category = {
-    key: "categoryId",
-    options: categoryOptions,
-    required: true,
+
+type Values = Record<string, string | boolean>;
+type Override = {
+  month: string;
+  categoryId: string;
+  amount: string;
+  additional: boolean;
+};
+
+const schemas = {
+  categories: p.CategorySchema,
+  budgets: p.BudgetSchema,
+  "recurring-commitments": p.RecurringCommitmentSchema,
+  "categorization-rules": p.CategorizationRuleSchema,
+  scenarios: p.ScenarioSchema,
+};
+
+/**
+ * Adding and editing categories, budgets, repeating costs, rules and
+ * what-ifs, all in the same kind of sheet.
+ */
+export function EntitySheet({
+  resource,
+  entity,
+  initial,
+  open,
+  onClose,
+  onSaved,
+}: {
+  resource: Resource;
+  entity?: Entity | undefined;
+  initial?: Record<string, string> | undefined;
+  open: boolean;
+  onClose: () => void;
+  onSaved?: (saved: JsonValue) => void;
+}) {
+  const { t } = useTranslation();
+  const formId = useId();
+  const [busy, setBusy] = useState(false);
+  const [valid, setValid] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const refresh = useRefresh(resource);
+  const toast = useToast();
+  const archive = resource === "categories";
+  const remove = async () => {
+    if (!entity) return;
+    setBusy(true);
+    try {
+      await request(`${resource}/${entity.id}`, "DELETE", undefined, {
+        "if-match": String(entity.version),
+      });
+      refresh();
+      toast.show(t(archive ? "archivedDone" : "deletedDone"));
+      setDeleting(false);
+      onClose();
+    } catch (e) {
+      setError(e);
+      setDeleting(false);
+    } finally {
+      setBusy(false);
+    }
   };
-  const amount = { key: "amount", type: "decimal", required: true };
-  const month = { key: "startMonth", type: "month", required: true };
-  switch (resource) {
-    case "categories":
-      return [
-        name,
-        {
-          key: "type",
-          options: [
-            { value: "1", label: t("income") },
-            { value: "2", label: t("expenses") },
-          ],
-        },
-        { key: "color", type: "color" },
-        { key: "icon", type: "icon" },
-        { key: "budgetable", type: "checkbox", help: t("budgetableHelp") },
-        { key: "archived", type: "checkbox" },
-      ];
-    case "budgets":
-      return [
-        { ...category, options: budgetCategoryOptions },
-        { ...amount, help: t("budgetAmountHelp") },
-        month,
-        { key: "endMonth", type: "month", help: t("endMonthHelp") },
-      ];
-    case "recurring-commitments":
-      return [
-        category,
-        { key: "description", required: true },
-        amount,
-        month,
-        { key: "endMonth", type: "month" },
-        { key: "intervalMonths", type: "number", required: true },
-        { key: "contributesToBudget", type: "checkbox" },
-      ];
-    case "categorization-rules":
-      return [
-        name,
-        category,
-        { key: "priority", type: "number", required: true },
-        { key: "enabled", type: "checkbox" },
-        { key: "counterpartyContains" },
-        { key: "noteContains" },
-        { key: "importSourceContains" },
-        { key: "minAmount", type: "decimal" },
-        { key: "maxAmount", type: "decimal" },
-        {
-          key: "budgetControl",
-          options: [
-            { value: "keep", label: t("keepBudgetInclusion") },
-            { value: "yes", label: t("includeInBudget") },
-            { value: "no", label: t("excludeFromBudget") },
-          ],
-        },
-        { key: "continueMatching", type: "checkbox" },
-      ];
-    case "scenarios":
-      return [name];
-  }
+  const archived =
+    entity?.$typeName === "finance.v1.Category" && entity.archived;
+  return (
+    <>
+      <Sheet
+        id={`${resource}-sheet`}
+        open={open}
+        onClose={onClose}
+        title={t(`${entity ? "editEntity" : "newEntity"}.${resource}`)}
+        closeId="entry-drawer-close"
+        closeLabel={t("cancel")}
+        confirm={{
+          label: t(entity ? "save" : "add"),
+          id: `${resource}-form-save`,
+          form: formId,
+          disabled: !valid,
+          loading: busy,
+        }}
+      >
+        {open ? (
+          <EntityForm
+            key={entity?.id ?? "new"}
+            formId={formId}
+            resource={resource}
+            entity={entity}
+            initial={initial}
+            error={error}
+            setError={setError}
+            setBusy={setBusy}
+            setValid={setValid}
+            onSaved={(saved) => {
+              onSaved?.(saved);
+              onClose();
+            }}
+          />
+        ) : null}
+        {entity && !archived ? (
+          <Button
+            id="entry-delete-button"
+            variant="danger-plain"
+            wide
+            icon={archive ? "tray" : "trash"}
+            onClick={() => setDeleting(true)}
+            style={{ marginTop: 24 }}
+          >
+            {t(archive ? "archiveCategory" : `deleteEntity.${resource}`)}
+          </Button>
+        ) : null}
+      </Sheet>
+      <Alert
+        open={deleting}
+        title={
+          t(archive ? "archiveCategoryTitle" : `deleteEntity.${resource}`) + "?"
+        }
+        message={t(archive ? "archiveCategoryHelp" : "deleteHelp")}
+        confirmLabel={t(archive ? "archive" : "delete")}
+        confirmId={`${resource}-delete-confirm`}
+        cancelLabel={t("cancel")}
+        busy={busy}
+        onConfirm={() => void remove()}
+        onCancel={() => setDeleting(false)}
+      />
+    </>
+  );
 }
-export function EntityForm({
+
+function EntityForm({
+  formId,
   resource,
   entity,
   initial: prefill,
+  error,
+  setError,
+  setBusy,
+  setValid,
   onSaved,
-  onCancel,
-  onDelete,
 }: {
+  formId: string;
   resource: Resource;
   entity: Entity | undefined;
-  initial?: Record<string, string>;
-  onSaved: () => void;
-  onCancel?: () => void;
-  onDelete?: () => void;
+  initial: Record<string, string> | undefined;
+  error: unknown;
+  setError: (error: unknown) => void;
+  setBusy: (busy: boolean) => void;
+  setValid: (valid: boolean) => void;
+  onSaved: (saved: JsonValue) => void;
 }) {
-  const { t } = useTranslation();
-  const { message } = AntApp.useApp();
+  const { t, i18n } = useTranslation();
   const refresh = useRefresh(resource);
-  const defaultCurrency = useSettings().data?.defaultCurrency ?? "EUR";
+  const toast = useToast();
+  const currency = useSettings().data?.defaultCurrency ?? "EUR";
   const categories = useResources("categories").data?.categories ?? [];
-  const [error, setError] = useState<unknown>();
-  const [overrides, setOverrides] = useState(() =>
+  const typed = (minor: bigint, code = currency) =>
+    typedAmount(decimalAmount(minor, code), i18n.language);
+  const [overrides, setOverrides] = useState<Override[]>(() =>
     entity?.$typeName === "finance.v1.Scenario"
       ? entity.overrides.map((o) => ({
           month: o.month,
           categoryId: o.categoryId,
           amount: o.amount
-            ? decimalAmount(o.amount.minorUnits, o.amount.currencyCode)
+            ? typed(o.amount.minorUnits, o.amount.currencyCode)
             : "",
           additional: o.additional,
-          currency: defaultCurrency,
         }))
       : [],
   );
+  const thisMonth = new Date().toISOString().slice(0, 7);
   const initial: Values = {
     name: "",
     type: "2",
-    color: "#3959a8",
-    icon: "TagOutlined",
+    color: paletteHex("blue"),
+    icon: "tag",
     budgetable: true,
     archived: false,
     position: "0",
     categoryId: "",
     amount: "",
-    currency: defaultCurrency,
-    defaultBudget: "",
-    startMonth: new Date().toISOString().slice(0, 7),
+    startMonth: thisMonth,
     endMonth: "",
     description: "",
     intervalMonths: "1",
@@ -186,11 +236,8 @@ export function EntityForm({
     importSourceContains: "",
     minAmount: "",
     maxAmount: "",
-    currencyCode: "",
     budgetControl: "keep",
     continueMatching: false,
-    rate: "",
-    date: new Date().toISOString().slice(0, 10),
     ...prefill,
   };
   if (entity) {
@@ -201,302 +248,579 @@ export function EntityForm({
         initial[key] = String(value);
     }
     if (entity.$typeName === "finance.v1.Category") {
+      const look = categoryAppearance(entity);
       initial["name"] = categoryName(entity, t);
-      initial["defaultBudget"] = entity.defaultBudget
-        ? decimalAmount(
-            entity.defaultBudget.minorUnits,
-            entity.defaultBudget.currencyCode,
-          )
-        : "";
+      initial["icon"] = look.icon;
+      initial["color"] = paletteHex(look.color);
     }
-    if ("amount" in entity && entity.amount) {
-      initial["amount"] = decimalAmount(
+    if ("amount" in entity && entity.amount)
+      initial["amount"] = typed(
         entity.amount.minorUnits,
         entity.amount.currencyCode,
       );
-    }
     if (entity.$typeName === "finance.v1.CategorizationRule") {
-      // Amount bounds are stored in minor units of the rule's currency.
-      const currency = entity.currencyCode || defaultCurrency;
-      const bound = (minor: bigint | undefined) =>
-        minor === undefined ? "" : decimalAmount(minor, currency);
-      initial["minAmount"] = bound(entity.minMinorUnits);
-      initial["maxAmount"] = bound(entity.maxMinorUnits);
-    }
-    if (entity.$typeName === "finance.v1.CategorizationRule")
+      const code = entity.currencyCode || currency;
+      initial["minAmount"] =
+        entity.minMinorUnits === undefined
+          ? ""
+          : typed(entity.minMinorUnits, code);
+      initial["maxAmount"] =
+        entity.maxMinorUnits === undefined
+          ? ""
+          : typed(entity.maxMinorUnits, code);
       initial["budgetControl"] =
         entity.includeInBudget === undefined
           ? "keep"
           : entity.includeInBudget
             ? "yes"
             : "no";
+    }
   }
-  const form = useForm<Values>({ defaultValues: initial });
-  const option = (c: p.Category) => ({
+  const form = useForm<Values>({ defaultValues: initial, mode: "onChange" });
+  const values = useWatch({ control: form.control });
+  const s = (key: string) => String(values[key] ?? "");
+  const amountOk = (key: string, required: boolean) => {
+    if (!s(key)) return !required;
+    try {
+      return parseTyped(s(key), currency) > 0n || !required;
+    } catch {
+      return false;
+    }
+  };
+  const valid = (() => {
+    switch (resource) {
+      case "categories":
+        return Boolean(s("name").trim());
+      case "budgets":
+        return (
+          Boolean(s("categoryId")) &&
+          amountOk("amount", true) &&
+          Boolean(s("startMonth"))
+        );
+      case "recurring-commitments":
+        return (
+          Boolean(s("categoryId")) &&
+          Boolean(s("description").trim()) &&
+          amountOk("amount", true) &&
+          Boolean(s("startMonth"))
+        );
+      case "categorization-rules":
+        return (
+          Boolean(s("name").trim()) &&
+          Boolean(s("categoryId")) &&
+          amountOk("minAmount", false) &&
+          amountOk("maxAmount", false)
+        );
+      case "scenarios":
+        return (
+          Boolean(s("name").trim()) &&
+          overrides.every((o) => {
+            try {
+              return (
+                o.month && o.categoryId && parseTyped(o.amount, currency) >= 0n
+              );
+            } catch {
+              return false;
+            }
+          })
+        );
+    }
+  })();
+  useEffect(() => setValid(valid), [valid, setValid]);
+  const tileFor = (c: p.Category) => <CategoryTile category={c} size={24} />;
+  const option = (c: p.Category): Option => ({
     value: c.id,
     label: categoryName(c, t),
-    icon: <CategoryBadge category={c} size={24} />,
+    leading: tileFor(c),
   });
-  const categoryOptions = categories
-    .filter((c) => !c.archived)
-    .sort((a, b) => a.type - b.type || a.position - b.position)
-    .map(option);
-  const budgetCategoryOptions = categories
-    .filter(
-      (c) =>
-        !c.archived && c.budgetable && c.type === p.TransactionType.EXPENSE,
-    )
-    .sort((a, b) => a.position - b.position)
-    .map(option);
-  const submit = form.handleSubmit(async (values) => {
+  const grouped = (filter: (c: p.Category) => boolean): OptionGroup[] =>
+    [p.TransactionType.EXPENSE, p.TransactionType.INCOME]
+      .map((type) => ({
+        label: t(type === p.TransactionType.INCOME ? "income" : "expenses"),
+        options: categories
+          .filter((c) => c.type === type && !c.archived && filter(c))
+          .sort((a, b) => a.position - b.position)
+          .map(option),
+      }))
+      .filter((group) => group.options.length > 0);
+  const budgetable = grouped(
+    (c) => c.budgetable && c.type === p.TransactionType.EXPENSE,
+  );
+  const any = grouped(() => true);
+  const submit = form.handleSubmit(async (v) => {
     setError(undefined);
+    setBusy(true);
     try {
-      const s = (key: string) => String(values[key] ?? "");
-      const b = (key: string) => Boolean(values[key]);
-      const n = (key: string) => Number(s(key));
-      const money = (key: string, currency = s("currency")) => ({
-        minorUnits: parseAmount(s(key), currency).toString(),
+      const str = (key: string) => String(v[key] ?? "").trim();
+      const b = (key: string) => Boolean(v[key]);
+      const n = (key: string) => Number(str(key));
+      const money = (key: string) => ({
+        minorUnits: parseTyped(str(key), currency).toString(),
         currencyCode: currency,
       });
-      let payload: JsonValue;
       const common = { id: entity?.id ?? "", version: entity?.version ?? 0 };
+      let payload: JsonValue;
       switch (resource) {
-        case "categories":
+        case "categories": {
+          const keep =
+            entity?.$typeName === "finance.v1.Category" ? entity : undefined;
           payload = {
             ...common,
-            name: s("name"),
+            // A built-in category keeps its translated name unless it changed.
+            name:
+              keep?.builtin && str("name") === categoryName(keep, t)
+                ? keep.name
+                : str("name"),
             type: n("type"),
-            color: s("color"),
-            icon: s("icon"),
+            color: str("color"),
+            icon: str("icon"),
             budgetable: b("budgetable"),
             archived: b("archived"),
             position: n("position"),
-            ...(s("defaultBudget")
-              ? { defaultBudget: money("defaultBudget") }
+            ...(keep?.defaultBudget
+              ? {
+                  defaultBudget: {
+                    minorUnits: keep.defaultBudget.minorUnits.toString(),
+                    currencyCode: keep.defaultBudget.currencyCode,
+                  },
+                }
               : {}),
           };
           break;
+        }
         case "budgets":
           payload = {
             ...common,
-            categoryId: s("categoryId"),
+            categoryId: str("categoryId"),
             amount: money("amount"),
-            startMonth: s("startMonth"),
-            endMonth: s("endMonth"),
+            startMonth: str("startMonth"),
+            endMonth: str("endMonth"),
           };
           break;
         case "recurring-commitments":
           payload = {
             ...common,
-            categoryId: s("categoryId"),
-            description: s("description"),
-            amount: money("amount", s("currency")),
-            startMonth: s("startMonth"),
-            endMonth: s("endMonth"),
-            intervalMonths: n("intervalMonths"),
+            categoryId: str("categoryId"),
+            description: str("description"),
+            amount: money("amount"),
+            startMonth: str("startMonth"),
+            endMonth: str("endMonth"),
+            intervalMonths: n("intervalMonths") || 1,
             contributesToBudget: b("contributesToBudget"),
           };
           break;
         case "categorization-rules":
           payload = {
             ...common,
-            name: s("name"),
-            categoryId: s("categoryId"),
+            name: str("name"),
+            categoryId: str("categoryId"),
             priority: n("priority"),
             enabled: b("enabled"),
-            counterpartyContains: s("counterpartyContains"),
-            noteContains: s("noteContains"),
-            importSourceContains: s("importSourceContains"),
+            counterpartyContains: str("counterpartyContains"),
+            noteContains: str("noteContains"),
+            importSourceContains: str("importSourceContains"),
             // Amount bounds are in the Settings currency, which the server
             // requires whenever a bound is set.
-            currencyCode:
-              s("minAmount") || s("maxAmount") ? defaultCurrency : "",
-            ...(s("minAmount")
+            currencyCode: str("minAmount") || str("maxAmount") ? currency : "",
+            ...(str("minAmount")
               ? {
-                  minMinorUnits: parseAmount(
-                    s("minAmount"),
-                    defaultCurrency,
+                  minMinorUnits: parseTyped(
+                    str("minAmount"),
+                    currency,
                   ).toString(),
                 }
               : {}),
-            ...(s("maxAmount")
+            ...(str("maxAmount")
               ? {
-                  maxMinorUnits: parseAmount(
-                    s("maxAmount"),
-                    defaultCurrency,
+                  maxMinorUnits: parseTyped(
+                    str("maxAmount"),
+                    currency,
                   ).toString(),
                 }
               : {}),
-            ...(s("budgetControl") === "keep"
+            ...(str("budgetControl") === "keep"
               ? {}
-              : { includeInBudget: s("budgetControl") === "yes" }),
+              : { includeInBudget: str("budgetControl") === "yes" }),
             continueMatching: b("continueMatching"),
           };
           break;
         case "scenarios":
           payload = {
             ...common,
-            name: s("name"),
+            name: str("name"),
             overrides: overrides.map((o) => ({
               month: o.month,
               categoryId: o.categoryId,
               additional: o.additional,
               amount: {
-                minorUnits: parseAmount(o.amount, o.currency).toString(),
-                currencyCode: defaultCurrency,
+                minorUnits: parseTyped(o.amount, currency).toString(),
+                currencyCode: currency,
               },
             })),
           };
           break;
       }
       // Round-trip through the generated descriptor before crossing the REST boundary.
-      const schemas = {
-        categories: p.CategorySchema,
-        budgets: p.BudgetSchema,
-        "recurring-commitments": p.RecurringCommitmentSchema,
-        "categorization-rules": p.CategorizationRuleSchema,
-        scenarios: p.ScenarioSchema,
-      };
       const schema = schemas[resource];
       payload = toJson(schema, fromJson(schema, payload));
-      await request(
+      const saved = await request(
         entity ? `${resource}/${entity.id}` : resource,
         entity ? "PATCH" : "POST",
         payload,
       );
       refresh();
-      void message.success(t("saved"));
-      onSaved();
+      toast.show(t(entity ? "savedDone" : "addedDone"));
+      onSaved(saved);
     } catch (e) {
       setError(e);
+    } finally {
+      setBusy(false);
     }
   });
-  return (
-    <Form
-      className="finance-standard-form"
-      layout="vertical"
-      onFinish={() => {
-        void submit();
-      }}
-    >
-      {error ? <ErrorNotice error={error} /> : null}
-      <FormFields>
-        {fields(resource, categoryOptions, budgetCategoryOptions, t).map(
-          (f) => (
-            <Field
-              key={f.key}
-              control={form.control}
-              name={f.key}
-              label={f.key}
-              {...(f.type ? { type: f.type } : {})}
-              {...(f.options ? { options: f.options } : {})}
-              {...(f.help ? { help: f.help } : {})}
-              required={Boolean(f.required)}
-            />
-          ),
-        )}
-        {resource === "categories" && (
-          <Typography.Paragraph className="finance-form-help">
-            {t("categoryBudgetHint")}{" "}
-            <Link to="/budgets" className="finance-text-link">
-              {t("budgets")}
-            </Link>
-          </Typography.Paragraph>
-        )}
-        {resource === "scenarios" && (
+  const c = form.control;
+  const look = {
+    category: create(p.CategorySchema, {
+      name: s("name"),
+      type: Number(s("type")),
+      color: s("color"),
+      icon: s("icon"),
+    }),
+  };
+  const body = (() => {
+    switch (resource) {
+      case "categories":
+        return (
           <>
-            <Typography.Paragraph className="finance-form-help">
-              {t("scenarioHelp")}
-            </Typography.Paragraph>
-            {overrides.map((o, index) => (
-              <Fragment key={index}>
-                <h3 className="finance-form-repeat-heading">
-                  {t("scenarioOverrides")} {index + 1}
-                </h3>
-                <FormField label="month">
-                  <DatePicker
-                    id={`override-month-${index}`}
-                    picker="month"
-                    format="YYYY-MM"
-                    value={o.month ? dayjs(o.month) : null}
-                    onChange={(value) =>
-                      setOverrides((old) =>
-                        old.map((v, i) =>
-                          i === index
-                            ? { ...v, month: value?.format("YYYY-MM") ?? "" }
-                            : v,
-                        ),
-                      )
-                    }
+            <div style={{ display: "grid", justifyItems: "center" }}>
+              <CategoryTile category={look.category} size={60} />
+            </div>
+            <List>
+              <Field control={c} name="name" label="name" required />
+              <Field
+                control={c}
+                name="type"
+                label="type"
+                options={[
+                  { value: "2", label: t("expense") },
+                  { value: "1", label: t("income") },
+                ]}
+              />
+            </List>
+            <Section title={t("color")} headline>
+              <div className="card">
+                <Controller
+                  control={c}
+                  name="color"
+                  render={({ field }) => (
+                    <ColorField
+                      label={t("color")}
+                      value={String(field.value)}
+                      onChange={field.onChange}
+                    />
+                  )}
+                />
+              </div>
+            </Section>
+            <Section title={t("symbol")} headline>
+              <div className="card">
+                <Controller
+                  control={c}
+                  name="icon"
+                  render={({ field }) => (
+                    <SymbolField
+                      label={t("symbol")}
+                      value={String(field.value)}
+                      color={categoryAppearance(look.category).color}
+                      onChange={field.onChange}
+                    />
+                  )}
+                />
+              </div>
+            </Section>
+            <Section footer={t("budgetableHelp")}>
+              <List>
+                {s("type") === "2" ? (
+                  <Field
+                    control={c}
+                    name="budgetable"
+                    label="budgetable"
+                    type="checkbox"
                   />
-                </FormField>
-                <FormField label="category">
-                  <Select
-                    id={`override-category-${index}`}
-                    value={o.categoryId || null}
-                    placeholder={t("selectCategory")}
-                    options={categoryOptions}
-                    onChange={(value: string) =>
-                      setOverrides((old) =>
-                        old.map((v, i) =>
-                          i === index ? { ...v, categoryId: value } : v,
-                        ),
-                      )
-                    }
+                ) : null}
+                {archivedOnly(entity) ? (
+                  <Field
+                    control={c}
+                    name="archived"
+                    label="archived"
+                    type="checkbox"
                   />
-                </FormField>
-                <FormField label="amount">
-                  <Input
-                    id={`override-amount-${index}`}
-                    inputMode="decimal"
-                    value={o.amount}
-                    onChange={(e) =>
-                      setOverrides((old) =>
-                        old.map((v, i) =>
-                          i === index ? { ...v, amount: e.target.value } : v,
-                        ),
-                      )
-                    }
-                  />
-                </FormField>
-                <FormField>
-                  <Checkbox
-                    checked={o.additional}
-                    onChange={(e) =>
-                      setOverrides((old) =>
-                        old.map((v, i) =>
-                          i === index
-                            ? { ...v, additional: e.target.checked }
-                            : v,
-                        ),
-                      )
-                    }
-                  >
-                    {t("additional")}
-                  </Checkbox>
-                </FormField>
-                <Button
-                  htmlType="button"
-                  danger
-                  onClick={() =>
-                    setOverrides((old) => old.filter((_, i) => i !== index))
+                ) : null}
+              </List>
+            </Section>
+          </>
+        );
+      case "budgets":
+        return (
+          <Section footer={t("endMonthHelp")}>
+            <List>
+              <Field
+                control={c}
+                name="categoryId"
+                label="category"
+                options={budgetable}
+                required
+              />
+              <Field
+                control={c}
+                name="amount"
+                label="monthlyAmount"
+                type="decimal"
+                required
+              />
+              <Field
+                control={c}
+                name="startMonth"
+                label="startMonth"
+                type="month"
+                required
+              />
+              <Field
+                control={c}
+                name="endMonth"
+                label="endMonth"
+                type="month"
+              />
+            </List>
+          </Section>
+        );
+      case "recurring-commitments":
+        return (
+          <>
+            <List>
+              <Field
+                control={c}
+                name="description"
+                label="description"
+                required
+              />
+              <Field
+                control={c}
+                name="categoryId"
+                label="category"
+                options={any}
+                required
+              />
+              <Field
+                control={c}
+                name="amount"
+                label="amount"
+                type="decimal"
+                required
+              />
+            </List>
+            <List>
+              <Field
+                control={c}
+                name="intervalMonths"
+                label="intervalMonths"
+                type="number"
+                required
+              />
+              <Field
+                control={c}
+                name="startMonth"
+                label="startMonth"
+                type="month"
+                required
+              />
+              <Field
+                control={c}
+                name="endMonth"
+                label="endMonth"
+                type="month"
+              />
+            </List>
+            <Section footer={t("contributesToBudgetHelp")}>
+              <List>
+                <Field
+                  control={c}
+                  name="contributesToBudget"
+                  label="contributesToBudget"
+                  type="checkbox"
+                />
+              </List>
+            </Section>
+          </>
+        );
+      case "categorization-rules":
+        return (
+          <>
+            <List>
+              <Field control={c} name="name" label="name" required />
+              <Field
+                control={c}
+                name="categoryId"
+                label="moveTo"
+                options={any}
+                required
+              />
+              <Field
+                control={c}
+                name="enabled"
+                label="enabled"
+                type="checkbox"
+              />
+            </List>
+            <Section
+              title={t("whenMatches")}
+              headline
+              footer={t("ruleMatchHelp")}
+            >
+              <List>
+                <Field
+                  control={c}
+                  name="counterpartyContains"
+                  label="counterpartyContains"
+                />
+                <Field control={c} name="noteContains" label="noteContains" />
+                <Field
+                  control={c}
+                  name="importSourceContains"
+                  label="importSourceContains"
+                />
+                <Field
+                  control={c}
+                  name="minAmount"
+                  label="minAmount"
+                  type="decimal"
+                />
+                <Field
+                  control={c}
+                  name="maxAmount"
+                  label="maxAmount"
+                  type="decimal"
+                />
+              </List>
+            </Section>
+            <List>
+              <Field
+                control={c}
+                name="budgetControl"
+                label="budgetControl"
+                options={[
+                  { value: "keep", label: t("keepBudgetInclusion") },
+                  { value: "yes", label: t("includeInBudget") },
+                  { value: "no", label: t("excludeFromBudget") },
+                ]}
+              />
+              <Field
+                control={c}
+                name="priority"
+                label="priority"
+                type="number"
+              />
+              <Field
+                control={c}
+                name="continueMatching"
+                label="continueMatching"
+                type="checkbox"
+              />
+            </List>
+          </>
+        );
+      case "scenarios":
+        return (
+          <>
+            <Section footer={t("scenarioHelp")}>
+              <List>
+                <Field control={c} name="name" label="name" required />
+              </List>
+            </Section>
+            {overrides.map((o, index) => {
+              const set = (next: Partial<Override>) =>
+                setOverrides((old) =>
+                  old.map((v, i) => (i === index ? { ...v, ...next } : v)),
+                );
+              return (
+                <Section
+                  key={index}
+                  headline
+                  title={t("changeNumber", { number: index + 1 })}
+                  trailing={
+                    <Button
+                      variant="danger-plain"
+                      size="small"
+                      id={`override-remove-${index}`}
+                      onClick={() =>
+                        setOverrides((old) => old.filter((_, i) => i !== index))
+                      }
+                    >
+                      {t("remove")}
+                    </Button>
                   }
                 >
-                  {t("remove")}
-                </Button>
-              </Fragment>
-            ))}
+                  <List>
+                    <FieldRow label={t("month")}>
+                      <MonthField
+                        id={`override-month-${index}`}
+                        label={t("month")}
+                        value={o.month}
+                        onChange={(month) => set({ month })}
+                      />
+                    </FieldRow>
+                    <FieldRow label={t("category")}>
+                      <Select
+                        id={`override-category-${index}`}
+                        label={t("category")}
+                        value={o.categoryId}
+                        placeholder={t("selectCategory")}
+                        options={any}
+                        onChange={(categoryId) => set({ categoryId })}
+                      />
+                    </FieldRow>
+                    <FieldRow
+                      label={t("amount")}
+                      htmlFor={`override-amount-${index}`}
+                    >
+                      <input
+                        id={`override-amount-${index}`}
+                        className="row-input"
+                        inputMode="decimal"
+                        placeholder="0,00"
+                        value={o.amount}
+                        onChange={(event) =>
+                          set({ amount: event.target.value })
+                        }
+                      />
+                    </FieldRow>
+                    <FieldRow
+                      label={t("additional")}
+                      help={t("additionalHelp")}
+                    >
+                      <Switch
+                        id={`override-additional-${index}`}
+                        label={t("additional")}
+                        checked={o.additional}
+                        onChange={(additional) => set({ additional })}
+                      />
+                    </FieldRow>
+                  </List>
+                </Section>
+              );
+            })}
             <Button
-              htmlType="button"
+              id="override-add"
+              variant="tinted"
+              wide
+              icon="plus"
               onClick={() =>
                 setOverrides((old) => [
                   ...old,
                   {
-                    month: "",
+                    month: old.at(-1)?.month ?? thisMonth,
                     categoryId: "",
                     amount: "",
-                    additional: false,
-                    currency: defaultCurrency,
+                    additional: true,
                   },
                 ])
               }
@@ -504,16 +828,26 @@ export function EntityForm({
               {t("addOverride")}
             </Button>
           </>
-        )}
-      </FormFields>
-      <FormActions
-        submitId={`${resource}-form-save`}
-        submitLabel={t(entity ? "save" : `createEntity.${resource}`)}
-        submitting={form.formState.isSubmitting}
-        onCancel={onCancel}
-        onDelete={onDelete}
-        {...(resource === "categories" ? { deleteLabel: t("archive") } : {})}
-      />
-    </Form>
+        );
+    }
+  })();
+  return (
+    <form
+      id={formId}
+      className="page-stack"
+      style={{ gap: 24 }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      {error ? <ErrorNotice error={error} /> : null}
+      {body}
+    </form>
   );
+}
+
+/** The archive switch only shows to bring an archived category back. */
+function archivedOnly(entity: Entity | undefined) {
+  return entity?.$typeName === "finance.v1.Category" && entity.archived;
 }

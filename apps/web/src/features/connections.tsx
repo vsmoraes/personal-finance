@@ -1,19 +1,21 @@
-import { CopyOutlined, DisconnectOutlined } from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { request, useRefresh } from "../shared/api.ts";
+import { ErrorNotice } from "../shared/ui.tsx";
 import {
-  App as AntApp,
+  Avatar,
   Button,
-  Input,
-  Modal,
-  Tag,
-  Typography,
-} from "../shared/design-system.tsx";
-import { SettingsTabs } from "../shared/section-tabs.tsx";
-import { EmptyState, ErrorNotice, Loading, PageTitle } from "../shared/ui.tsx";
+  Card,
+  EmptyState,
+  List,
+  Page,
+  Row,
+  Section,
+  SkeletonList,
+} from "../ui/components.tsx";
+import { Alert, useToast } from "../ui/overlays.tsx";
 
 type Connection = {
   id: string;
@@ -35,12 +37,13 @@ function isConnectionsResponse(value: unknown): value is ConnectionsResponse {
   );
 }
 
-/** Settings › Connected apps: the assistant connector address and the apps that use it. */
+/** Settings › Connected Apps: the assistant connector address and the apps that use it. */
 export function Connections() {
   const { t, i18n } = useTranslation();
-  const { message } = AntApp.useApp();
+  const toast = useToast();
   const refresh = useRefresh("connections");
   const [revoking, setRevoking] = useState<Connection>();
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const query = useQuery({
     queryKey: ["connections"],
@@ -60,121 +63,121 @@ export function Connections() {
       : t("never");
   async function revoke() {
     if (!revoking) return;
+    setBusy(true);
     try {
       await request(`connections/${revoking.id}`, "DELETE");
+      toast.show(t("connectionRevoked", { name: revoking.clientName }));
       setRevoking(undefined);
       refresh();
-      void message.success(t("connectionRevoked"));
     } catch (e) {
       setError(e);
+      setRevoking(undefined);
+    } finally {
+      setBusy(false);
     }
   }
   return (
-    <>
-      <PageTitle title={t("settings")} subtitle={t("connectionsDescription")} />
-      <SettingsTabs />
-      <div className="finance-report-stack">
-        {error || query.error ? (
-          <ErrorNotice error={error ?? query.error} />
-        ) : null}
-        <section className="finance-surface" id="connections-setup">
-          <div className="finance-surface-head">
-            <span className="finance-surface-title">
-              {t("connectorAddress")}
-            </span>
-          </div>
-          <p className="finance-form-help">{t("connectorAddressHelp")}</p>
-          <div className="finance-copy-field">
-            <Input
+    <Page
+      id="page-connections"
+      back={{ to: "/settings", label: t("settings") }}
+      title={t("connectedApps")}
+      subtitle={t("connectionsDescription")}
+    >
+      {error || query.error ? (
+        <ErrorNotice
+          error={error ?? query.error}
+          onRetry={() => void query.refetch()}
+        />
+      ) : null}
+      <Section
+        title={t("connectorAddress")}
+        footer={t("connectorAddressHelp")}
+        id="connections-setup"
+      >
+        <Card>
+          <div className="copy-field">
+            <input
               id="connections-mcp-url"
+              className="capsule-input"
               aria-label={t("connectorAddress")}
               value={query.data?.mcpUrl ?? ""}
               readOnly
+              onFocus={(event) => event.target.select()}
             />
             <Button
               id="connections-copy-url"
-              icon={<CopyOutlined />}
+              variant="tinted"
+              size="small"
+              icon="copy"
               disabled={!query.data}
               onClick={() => {
                 void navigator.clipboard
                   .writeText(query.data?.mcpUrl ?? "")
-                  .then(() => message.success(t("copied")));
+                  .then(() => toast.show(t("copied")));
               }}
             >
               {t("copy")}
             </Button>
           </div>
-          <ol className="finance-steps-list">
+          <ol className="steps t-subhead secondary">
             <li>{t("connectStepClaude")}</li>
             <li>{t("connectStepChatGpt")}</li>
             <li>{t("connectStepApprove")}</li>
           </ol>
-        </section>
-        <section className="finance-surface" id="connections-list">
-          <div className="finance-surface-head">
-            <span className="finance-surface-title">{t("connectedApps")}</span>
-          </div>
-          {query.isPending ? (
-            <Loading />
-          ) : !query.data?.connections.length ? (
+        </Card>
+      </Section>
+      <Section title={t("connectedApps")} id="connections-list">
+        {query.isPending ? (
+          <SkeletonList rows={2} label={t("loading")} />
+        ) : !query.data?.connections.length ? (
+          <Card>
             <EmptyState
+              symbol="link"
               title={t("noConnections")}
               description={t("noConnectionsHelp")}
             />
-          ) : (
-            <div className="finance-category-list">
-              {query.data.connections.map((connection) => (
-                <div
-                  className="finance-category-list-row"
-                  key={connection.id}
-                  id={`connection-${connection.id}`}
-                >
-                  <span className="finance-connection-mark" aria-hidden>
-                    {connection.clientName.charAt(0).toUpperCase()}
-                  </span>
-                  <div className="finance-category-list-main">
-                    <strong>{connection.clientName}</strong>
-                    <small>
-                      {t("connectedOn", { date: date(connection.createdAt) })} ·{" "}
-                      {t("lastUsed", { date: date(connection.lastUsedAt) })}
-                    </small>
-                    <span className="finance-connection-scopes">
-                      <Tag bordered={false}>{t("scopeRead")}</Tag>
-                      {connection.scopes.includes("finance:write") && (
-                        <Tag bordered={false} color="warning">
-                          {t("scopeWrite")}
-                        </Tag>
-                      )}
-                    </span>
-                  </div>
+          </Card>
+        ) : (
+          <List tiles>
+            {query.data.connections.map((connection) => (
+              <Row
+                key={connection.id}
+                id={`connection-${connection.id}`}
+                leading={<Avatar name={connection.clientName} size={30} />}
+                title={connection.clientName}
+                subtitle={[
+                  connection.scopes.includes("finance:write")
+                    ? t("scopeWrite")
+                    : t("scopeRead"),
+                  t("lastUsed", { date: date(connection.lastUsedAt) }),
+                  t("connectedOn", { date: date(connection.createdAt) }),
+                ].join(" · ")}
+                trailing={
                   <Button
                     id={`connection-revoke-${connection.id}`}
-                    danger
-                    className="finance-danger-button"
-                    icon={<DisconnectOutlined />}
+                    variant="danger-plain"
+                    size="small"
                     onClick={() => setRevoking(connection)}
                   >
                     {t("disconnect")}
                   </Button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      </div>
-      <Modal
-        title={t("disconnectTitle", { name: revoking?.clientName ?? "" })}
+                }
+              />
+            ))}
+          </List>
+        )}
+      </Section>
+      <Alert
         open={Boolean(revoking)}
+        title={t("disconnectTitle", { name: revoking?.clientName ?? "" })}
+        message={t("disconnectHelp")}
+        confirmLabel={t("disconnect")}
+        confirmId="connection-revoke-confirm"
+        cancelLabel={t("cancel")}
+        busy={busy}
+        onConfirm={() => void revoke()}
         onCancel={() => setRevoking(undefined)}
-        onOk={() => {
-          void revoke();
-        }}
-        okText={t("disconnect")}
-        cancelText={t("cancel")}
-        okButtonProps={{ id: "connection-revoke-confirm", danger: true }}
-      >
-        <Typography.Paragraph>{t("disconnectHelp")}</Typography.Paragraph>
-      </Modal>
-    </>
+      />
+    </Page>
   );
 }

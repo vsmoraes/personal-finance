@@ -52,3 +52,9 @@ Application source and seeds were reviewed for provider-specific import code, em
 Removed the custom theme and all component CSS overrides. Layout, typography, forms, date/month pickers, color selection, uploads, report lists, summaries, and icons use Ant Design. Recharts remains the chart renderer, using Ant Design theme tokens. Full validation passed: 104 tests, coverage thresholds, TypeScript, ESLint, formatting, production build, and 18 browser checks. The rebuilt local container is healthy.
 
 The demo seed was tested for idempotency, report reconciliation, preserved settings, six currencies, and zero-income behavior. The running API reports 727 transactions. After detecting a SQLite startup failure caused by host/container concurrent access, the pre-seed backup was restored with the container stopped and the dataset was recreated. SQLite integrity verification returned `ok` before restarting. README now documents exclusive host access when seeding a Docker bind mount.
+
+## Redesign and design system
+
+Ant Design, `@ant-design/icons`, Recharts, Day.js and Sass were removed; every screen is built from the app's own components in `apps/web/src/ui`. The vendor-chunk size advisory above no longer applies: the production build is 21.9 kB of CSS and about 235 kB of gzipped JavaScript.
+
+New API support for the screens (daily report, one-step budget move, forecast baseline and what-if effects, bulk delete) has integration and MCP tests. Web unit tests cover the transaction sheet, amount parsing, menus, sheets, alerts, toasts, skeletons and charts; UI-flow tests drive every screen against the real API in memory; Playwright runs 16 flows on desktop and Pixel 5 profiles, including dark appearance, skeleton loading, and the household invite between two people. Every screen was checked for sideways overflow at 320 and 390 pixels wide.

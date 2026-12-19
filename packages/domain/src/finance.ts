@@ -189,69 +189,127 @@ export function totalRows(rows: ReportRow[]): ReportRow {
       result.budget = (result.budget ?? 0n) + r.budget;
     if (r.variance !== undefined)
       result.variance = (result.variance ?? 0n) + r.variance;
+    result.budgetedExpenses += r.budgetedExpenses;
   }
   return finish(result);
 }
+/**
+ * Transactions in the report currency, grouped once so each report reads a
+ * month or a category–month directly instead of scanning every transaction.
+ */
+type Index = {
+  byMonth: Map<string, Transaction[]>;
+  byCategoryMonth: Map<string, Transaction[]>;
+};
+const indexes = new WeakMap<ReportData, Index>();
+function indexOf(data: ReportData): Index {
+  let index = indexes.get(data);
+  if (index) return index;
+  index = { byMonth: new Map(), byCategoryMonth: new Map() };
+  for (const t of data.transactions) {
+    if (t.amount?.currencyCode !== data.currency) continue;
+    const month = dateString(t.date).slice(0, 7);
+    const add = (map: Map<string, Transaction[]>, key: string) => {
+      const list = map.get(key);
+      if (list) list.push(t);
+      else map.set(key, [t]);
+    };
+    add(index.byMonth, month);
+    add(index.byCategoryMonth, `${t.categoryId}|${month}`);
+  }
+  indexes.set(data, index);
+  return index;
+}
+const amountOf = (t: Transaction) => t.amount?.minorUnits ?? 0n;
+
+/** Budgets in force for each expense category in a month. */
+function monthBudgets(data: ReportData, month: string) {
+  const budgets = new Map<string, bigint>();
+  for (const c of data.categories) {
+    if (c.type !== TransactionType.EXPENSE) continue;
+    const budget = categoryBudget(data, c, month);
+    if (budget !== undefined) budgets.set(c.id, budget);
+  }
+  return budgets;
+}
+
 export function monthlyReport(data: ReportData, year: number): ReportRow[] {
+  const index = indexOf(data);
   return Array.from({ length: 12 }, (_, i) => {
     const month = `${year}-${String(i + 1).padStart(2, "0")}`;
     const row = create(ReportRowSchema, { key: month, actual: true });
-    let budgetExpenses = 0n;
-    for (const c of data.categories.filter(
-      (c) => c.type === TransactionType.EXPENSE,
-    )) {
-      const budget = categoryBudget(data, c, month);
-      if (budget !== undefined) row.budget = (row.budget ?? 0n) + budget;
-      for (const t of data.transactions.filter(
-        (t) =>
-          t.categoryId === c.id &&
-          t.amount?.currencyCode === data.currency &&
-          dateString(t.date).startsWith(month),
-      )) {
-        if (budget !== undefined && t.includeInBudget)
-          budgetExpenses += t.amount?.minorUnits ?? 0n;
+    const budgets = monthBudgets(data, month);
+    for (const budget of budgets.values())
+      row.budget = (row.budget ?? 0n) + budget;
+    for (const t of index.byMonth.get(month) ?? []) {
+      if (t.type === TransactionType.INCOME) row.income += amountOf(t);
+      else {
+        row.expenses += amountOf(t);
+        if (budgets.has(t.categoryId) && t.includeInBudget)
+          row.budgetedExpenses += amountOf(t);
       }
     }
-    for (const t of data.transactions.filter(
-      (t) =>
-        t.amount?.currencyCode === data.currency &&
-        dateString(t.date).startsWith(month),
-    )) {
-      if (t.type === TransactionType.INCOME)
-        row.income += t.amount?.minorUnits ?? 0n;
-      else row.expenses += t.amount?.minorUnits ?? 0n;
-    }
-    if (row.budget !== undefined) row.variance = row.budget - budgetExpenses;
+    if (row.budget !== undefined)
+      row.variance = row.budget - row.budgetedExpenses;
     return finish(row);
   });
 }
+
+/**
+ * One row per day of a month. Each day's budgetedExpenses is the spending
+ * that counts toward budgets, so a running total of it against the month's
+ * budget shows the pace. Totals carry the month's budget and variance.
+ */
+export function dailyReport(
+  data: ReportData,
+  year: number,
+  month: number,
+): ReportRow[] {
+  const key = `${year}-${String(month).padStart(2, "0")}`;
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const budgets = monthBudgets(data, key);
+  const rows = Array.from({ length: days }, (_, i) =>
+    create(ReportRowSchema, {
+      key: `${key}-${String(i + 1).padStart(2, "0")}`,
+      actual: true,
+    }),
+  );
+  for (const t of indexOf(data).byMonth.get(key) ?? []) {
+    const row = rows[(t.date?.day ?? 1) - 1];
+    if (!row) continue;
+    if (t.type === TransactionType.INCOME) row.income += amountOf(t);
+    else {
+      row.expenses += amountOf(t);
+      if (budgets.has(t.categoryId) && t.includeInBudget)
+        row.budgetedExpenses += amountOf(t);
+    }
+  }
+  return rows.map(finish);
+}
+
 export function categoryReport(
   data: ReportData,
   year: number,
   selectedMonth: number,
 ): ReportRow[] {
+  const index = indexOf(data);
   return data.categories
     .filter((c) => c.type === TransactionType.EXPENSE)
     .map((c) => {
       const row = create(ReportRowSchema, { key: c.id, actual: true });
-      let included = 0n;
       for (let m = 1; m <= 12; m++) {
         if (selectedMonth && m !== selectedMonth) continue;
         const month = `${year}-${String(m).padStart(2, "0")}`;
         const budget = categoryBudget(data, c, month);
         if (budget !== undefined) row.budget = (row.budget ?? 0n) + budget;
-        for (const t of data.transactions.filter(
-          (t) =>
-            t.categoryId === c.id &&
-            t.amount?.currencyCode === data.currency &&
-            dateString(t.date).startsWith(month),
-        )) {
-          row.expenses += t.amount?.minorUnits ?? 0n;
+        for (const t of index.byCategoryMonth.get(`${c.id}|${month}`) ?? []) {
+          row.expenses += amountOf(t);
           if (budget !== undefined && t.includeInBudget)
-            included += t.amount?.minorUnits ?? 0n;
+            row.budgetedExpenses += amountOf(t);
         }
       }
-      if (row.budget !== undefined) row.variance = row.budget - included;
+      if (row.budget !== undefined)
+        row.variance = row.budget - row.budgetedExpenses;
       return finish(row);
     });
 }
@@ -291,14 +349,9 @@ export function forecast(
           ? expected + (o.amount?.minorUnits ?? 0n)
           : (o.amount?.minorUnits ?? 0n);
       }
-      const actual = data.transactions
-        .filter(
-          (t) =>
-            t.categoryId === category.id &&
-            t.amount?.currencyCode === data.currency &&
-            dateString(t.date).startsWith(row.key),
-        )
-        .reduce((a, t) => a + (t.amount?.minorUnits ?? 0n), 0n);
+      const actual = (
+        indexOf(data).byCategoryMonth.get(`${category.id}|${row.key}`) ?? []
+      ).reduce((a, t) => a + amountOf(t), 0n);
       const extra = expected > actual ? expected - actual : 0n;
       if (category.type === TransactionType.INCOME) income += extra;
       else expenses += extra;

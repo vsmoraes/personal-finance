@@ -1,47 +1,45 @@
-import { PlusOutlined, SearchOutlined } from "@ant-design/icons";
 import { create, fromJson, toJson } from "@bufbuild/protobuf";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import * as p from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
-import { formatMoney } from "../../../../packages/domain/src/money.ts";
 import {
   categoryName,
   request,
   useRefresh,
   useResources,
+  useSettings,
 } from "../shared/api.ts";
-import { CategoryBadge } from "../shared/category-icons.tsx";
+import { CategoryTile } from "../shared/category-icons.tsx";
+import { FieldRow } from "../shared/forms.tsx";
+import { usePlainAmount } from "../shared/money.tsx";
+import { ErrorNotice } from "../shared/ui.tsx";
 import {
   Button,
-  Checkbox,
-  Collapse,
-  Flex,
-  Input,
-  Modal,
-  Table,
-  type TableProps,
-  Tag,
-  Typography,
-} from "../shared/design-system.tsx";
-import { FormField } from "../shared/forms.tsx";
-import { SettingsTabs } from "../shared/section-tabs.tsx";
-import { EmptyState, ErrorNotice, PageTitle } from "../shared/ui.tsx";
-import { type Entity, type Resource } from "./entity-form.tsx";
-import { EntryDrawer } from "./entry-drawer.tsx";
-export function Configuration({
-  resource,
-}: {
-  resource: Exclude<Resource, "budgets">;
-}) {
+  Card,
+  EmptyState,
+  List,
+  Page,
+  Row,
+  SearchField,
+  Section,
+  SkeletonList,
+  Switch,
+} from "../ui/components.tsx";
+import { Icon } from "../ui/icons.tsx";
+import { useToast } from "../ui/overlays.tsx";
+import { type Entity, EntitySheet, type Resource } from "./entity-form.tsx";
+
+type ListResource = Exclude<Resource, "budgets">;
+
+/** Categories, rules, repeating costs and what-ifs: a list, then a sheet. */
+export function Configuration({ resource }: { resource: ListResource }) {
   const { t, i18n } = useTranslation();
   const data = useResources(resource);
   const categories = useResources("categories").data?.categories ?? [];
-  const refresh = useRefresh(resource);
+  const currency = useSettings().data?.defaultCurrency ?? "EUR";
+  const plain = usePlainAmount(currency);
   const [edit, setEdit] = useState<Entity | "new">();
-  const [deleting, setDeleting] = useState<Entity>();
-  const [error, setError] = useState<unknown>();
-  const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const entities: Entity[] = data.data
     ? resource === "categories"
@@ -55,13 +53,10 @@ export function Configuration({
   const label = (e: Entity) =>
     e.$typeName === "finance.v1.Category"
       ? categoryName(e, t)
-      : e.$typeName === "finance.v1.Budget"
-        ? categoryName(
-            categories.find((c) => c.id === e.categoryId),
-            t,
-          )
-        : e.$typeName === "finance.v1.RecurringCommitment"
-          ? e.description
+      : e.$typeName === "finance.v1.RecurringCommitment"
+        ? e.description
+        : e.$typeName === "finance.v1.Budget"
+          ? ""
           : e.name;
   const categoryOf = (e: Entity) =>
     e.$typeName === "finance.v1.Category"
@@ -69,154 +64,40 @@ export function Configuration({
       : "categoryId" in e
         ? categories.find((c) => c.id === e.categoryId)
         : undefined;
-  async function remove() {
-    if (!deleting) return;
-    setBusy(true);
-    try {
-      await request(`${resource}/${deleting.id}`, "DELETE", undefined, {
-        "if-match": String(deleting.version),
-      });
-      refresh();
-      setDeleting(undefined);
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  }
-  const amount = (value: p.Money | undefined) =>
-    value
-      ? formatMoney(value.minorUnits, value.currencyCode, i18n.language)
-      : t("noBudget");
-  const columns: TableProps<Entity>["columns"] = [
-    {
-      title: t("name"),
-      key: "name",
-      width: 280,
-      render: (_, entity) => (
-        <span className="finance-name-cell">
-          {resource !== "scenarios" && (
-            <CategoryBadge category={categoryOf(entity)} size={30} />
-          )}
-          <Typography.Text id={`${resource}-row-${entity.id}`} strong>
-            {label(entity)}
-          </Typography.Text>
-        </span>
-      ),
-    },
-    ...(resource === "categories"
-      ? [
-          {
-            title: t("budgeting"),
-            key: "budgetable",
-            width: 160,
-            render: (_: unknown, e: Entity) =>
-              e.$typeName === "finance.v1.Category" &&
-              e.type === p.TransactionType.EXPENSE &&
-              t(e.budgetable ? "inBudgets" : "notBudgetable"),
-          },
+  const monthText = (key: string) =>
+    new Intl.DateTimeFormat(i18n.language, {
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${key}-15T12:00:00Z`));
+  const detail = (e: Entity): string => {
+    switch (e.$typeName) {
+      case "finance.v1.Category":
+        return e.type === p.TransactionType.INCOME
+          ? t("income")
+          : t(e.budgetable ? "inBudgets" : "notBudgetable");
+      case "finance.v1.RecurringCommitment":
+        return [
+          e.intervalMonths === 1
+            ? t("everyMonth")
+            : t("everyMonths", { count: e.intervalMonths }),
+          e.endMonth
+            ? t("untilMonth", { month: monthText(e.endMonth) })
+            : t("sinceMonth", { month: monthText(e.startMonth) }),
+        ].join(" · ");
+      case "finance.v1.CategorizationRule":
+        return [
+          t("moveToNamed", { name: categoryName(categoryOf(e), t) }),
+          e.enabled ? "" : t("disabled"),
         ]
-      : resource === "categorization-rules"
-        ? [
-            {
-              title: t("priority"),
-              key: "priority",
-              width: 100,
-              render: (_: unknown, e: Entity) =>
-                e.$typeName === "finance.v1.CategorizationRule" && e.priority,
-            },
-            {
-              title: t("category"),
-              key: "category",
-              width: 180,
-              render: (_: unknown, e: Entity) =>
-                e.$typeName === "finance.v1.CategorizationRule" &&
-                categoryName(
-                  categories.find((c) => c.id === e.categoryId),
-                  t,
-                ),
-            },
-            {
-              title: t("status"),
-              key: "status",
-              width: 120,
-              render: (_: unknown, e: Entity) =>
-                e.$typeName === "finance.v1.CategorizationRule" && (
-                  <Tag
-                    bordered={false}
-                    color={e.enabled ? "success" : "default"}
-                  >
-                    {t(e.enabled ? "enabled" : "disabled")}
-                  </Tag>
-                ),
-            },
-          ]
-        : resource === "scenarios"
-          ? [
-              {
-                title: t("changes"),
-                key: "changes",
-                width: 140,
-                render: (_: unknown, e: Entity) =>
-                  e.$typeName === "finance.v1.Scenario" &&
-                  t("overrideCount", { count: e.overrides.length }),
-              },
-              {
-                title: t("currency"),
-                key: "currency",
-                width: 150,
-                render: (_: unknown, e: Entity) =>
-                  e.$typeName === "finance.v1.Scenario" &&
-                  [
-                    ...new Set(e.overrides.map((o) => o.amount?.currencyCode)),
-                  ].join(", "),
-              },
-              {
-                title: t("forecast"),
-                key: "forecast",
-                width: 140,
-                render: (_: unknown, e: Entity) => (
-                  <Button
-                    id={`scenario-forecast-${e.id}`}
-                    type="link"
-                    href={`/reports?scenarioId=${e.id}`}
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    {t("viewForecast")}
-                  </Button>
-                ),
-              },
-            ]
-          : [
-              {
-                title: t("amount"),
-                key: "amount",
-                width: 180,
-                render: (_: unknown, e: Entity) =>
-                  "amount" in e && (
-                    <Typography.Text strong className="finance-amount-cell">
-                      {amount(e.amount)}
-                    </Typography.Text>
-                  ),
-              },
-              {
-                title: t("period"),
-                key: "period",
-                width: 180,
-                render: (_: unknown, e: Entity) =>
-                  "startMonth" in e && (
-                    <span className="finance-period-cell">
-                      {e.startMonth} – {e.endMonth || t("ongoing")}
-                      {e.$typeName === "finance.v1.RecurringCommitment" && (
-                        <small>
-                          {t("everyMonths", { count: e.intervalMonths })}
-                        </small>
-                      )}
-                    </span>
-                  ),
-              },
-            ]),
-  ];
+          .filter(Boolean)
+          .join(" · ");
+      case "finance.v1.Scenario":
+        return t("overrideCount", { count: e.overrides.length });
+      default:
+        return "";
+    }
+  };
   const visible = entities
     .filter((entity) =>
       label(entity).toLocaleLowerCase().includes(search.toLocaleLowerCase()),
@@ -225,43 +106,11 @@ export function Configuration({
       a.$typeName === "finance.v1.Category" &&
       b.$typeName === "finance.v1.Category"
         ? a.position - b.position
-        : 0,
+        : a.$typeName === "finance.v1.CategorizationRule" &&
+            b.$typeName === "finance.v1.CategorizationRule"
+          ? b.priority - a.priority
+          : label(a).localeCompare(label(b)),
     );
-  const createButton = (withId: boolean) => (
-    <Button
-      {...(withId ? { id: `${resource}-create-button` } : {})}
-      type="primary"
-      icon={<PlusOutlined />}
-      onClick={() => setEdit("new")}
-    >
-      {t(`newEntity.${resource}`)}
-    </Button>
-  );
-  const empty = (
-    <EmptyState
-      title={t(`emptyTitle.${resource}`)}
-      description={t(`emptyHelp.${resource}`)}
-      action={createButton(false)}
-    />
-  );
-  const table = (rows: Entity[], id: string) => (
-    <Table<Entity>
-      id={id}
-      rowKey="id"
-      loading={data.isPending}
-      dataSource={rows}
-      columns={columns}
-      scroll={{ x: 640 }}
-      pagination={
-        rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false
-      }
-      locale={{ emptyText: empty }}
-      onRow={(entity) => ({
-        onClick: () => setEdit(entity),
-        style: { cursor: "pointer" },
-      })}
-    />
-  );
   const isCategory = (e: Entity): e is p.Category =>
     e.$typeName === "finance.v1.Category";
   const groups =
@@ -292,178 +141,201 @@ export function Configuration({
             title: t("archived"),
             rows: visible.filter((e) => isCategory(e) && e.archived),
           },
-        ].filter((group) => group.key !== "archived" || group.rows.length)
+        ].filter((group) => group.rows.length)
       : [{ key: "all", title: "", rows: visible }];
+  const tiles = resource !== "scenarios";
   return (
-    <>
-      <PageTitle
-        title={t("settings")}
-        subtitle={t(`${resource}Description`)}
-        actions={createButton(true)}
-      />
-      <SettingsTabs />
-      <div className="finance-report-stack">
-        {resource === "scenarios" && (
-          <p className="finance-report-note">{t("whatIfExample")}</p>
-        )}
-        {error || data.error ? (
-          <ErrorNotice error={error ?? data.error} />
-        ) : null}
-        <section className="finance-surface finance-list-panel">
-          <Flex
-            className="finance-table-toolbar"
-            justify="space-between"
-            align="center"
-            gap="middle"
-            wrap
+    <Page
+      id={`page-${resource}`}
+      back={{ to: "/settings", label: t("settings") }}
+      title={t(`${resource}Title`)}
+      subtitle={t(`${resource}Description`)}
+      toolbar={
+        <button
+          type="button"
+          id={`${resource}-create-button`}
+          className="icon-button glass"
+          aria-label={t(`newEntity.${resource}`)}
+          title={t(`newEntity.${resource}`)}
+          onClick={() => setEdit("new")}
+        >
+          <Icon name="plus" size={22} weight={2.2} />
+        </button>
+      }
+    >
+      {entities.length > 8 ? (
+        <SearchField
+          id={`${resource}-search`}
+          label={t("search")}
+          placeholder={t("searchEntries")}
+          value={search}
+          onChange={setSearch}
+        />
+      ) : null}
+      {data.error ? (
+        <ErrorNotice error={data.error} onRetry={() => void data.refetch()} />
+      ) : data.isPending ? (
+        <SkeletonList rows={6} tiles={tiles} label={t("loading")} />
+      ) : visible.length === 0 ? (
+        <Card>
+          <EmptyState
+            symbol={search ? "search" : "tray"}
+            title={t(search ? "noMatches" : `emptyTitle.${resource}`)}
+            description={t(search ? "noMatchesHelp" : `emptyHelp.${resource}`)}
           >
-            <Input
-              id={`${resource}-search`}
-              aria-label={t("search")}
-              placeholder={t("searchEntries")}
-              prefix={<SearchOutlined aria-hidden />}
-              value={search}
-              allowClear
-              onChange={(event) => setSearch(event.target.value)}
-            />
-            <Typography.Text type="secondary">
-              {t("entryCount", { count: visible.length })}
-            </Typography.Text>
-          </Flex>
-          {groups.map((group) => (
-            <div key={group.key} className="finance-table-group">
-              {group.title && (
-                <h3 className="finance-feed-day-heading">{group.title}</h3>
-              )}
-              {table(group.rows, `${resource}-table-${group.key}`)}
-            </div>
-          ))}
-        </section>
-        {resource === "categorization-rules" && (
-          <Collapse
-            items={[
-              {
-                key: "preview",
-                label: (
-                  <span id="rules-preview-toggle">{t("previewRules")}</span>
-                ),
-                children: <RulePreview />,
-              },
-            ]}
-          />
-        )}
-      </div>
-      <EntryDrawer
-        draft={
-          edit
-            ? { resource, ...(edit === "new" ? {} : { entity: edit }) }
-            : undefined
-        }
+            {search ? null : (
+              <Button
+                variant="filled"
+                icon="plus"
+                onClick={() => setEdit("new")}
+              >
+                {t(`newEntity.${resource}`)}
+              </Button>
+            )}
+          </EmptyState>
+        </Card>
+      ) : (
+        groups.map((group) => (
+          <Section
+            key={group.key}
+            id={`${resource}-table-${group.key}`}
+            {...(group.title ? { title: group.title } : {})}
+          >
+            <List tiles={tiles}>
+              {group.rows.map((entity) => (
+                <Row
+                  key={entity.id}
+                  id={`${resource}-row-${entity.id}`}
+                  onClick={() => setEdit(entity)}
+                  {...(tiles
+                    ? {
+                        leading: <CategoryTile category={categoryOf(entity)} />,
+                      }
+                    : {})}
+                  title={label(entity)}
+                  subtitle={detail(entity)}
+                  {...(entity.$typeName === "finance.v1.RecurringCommitment"
+                    ? {
+                        trailing: (
+                          <span className="row-amount money">
+                            {plain(entity.amount?.minorUnits ?? 0n)}
+                          </span>
+                        ),
+                      }
+                    : { chevron: true })}
+                />
+              ))}
+            </List>
+          </Section>
+        ))
+      )}
+      {resource === "categorization-rules" && entities.length > 0 ? (
+        <RulePreview />
+      ) : null}
+      {resource === "scenarios" ? (
+        <p className="t-footnote secondary" style={{ padding: "0 16px" }}>
+          {t("whatIfExample")}
+        </p>
+      ) : null}
+      <EntitySheet
+        resource={resource}
+        open={Boolean(edit)}
+        entity={edit === "new" ? undefined : edit}
         onClose={() => setEdit(undefined)}
-        onDelete={() => {
-          if (edit && edit !== "new") {
-            setEdit(undefined);
-            setDeleting(edit);
-          }
-        }}
       />
-      <Modal
-        title={t(
-          resource === "categories" ? "archive" : `deleteEntity.${resource}`,
-        )}
-        open={Boolean(deleting)}
-        onCancel={() => setDeleting(undefined)}
-        onOk={() => {
-          void remove();
-        }}
-        okText={t(resource === "categories" ? "archive" : "delete")}
-        cancelText={t("cancel")}
-        okButtonProps={{
-          id: `${resource}-delete-confirm`,
-          danger: true,
-          loading: busy,
-        }}
-      >
-        <Typography.Paragraph>{t("deleteConfirmation")}</Typography.Paragraph>
-      </Modal>
-    </>
+    </Page>
   );
 }
+
+/** Tries the rules on existing transactions, then applies them. */
 function RulePreview() {
   const { t } = useTranslation();
   const refresh = useRefresh("categorization-rules");
+  const toast = useToast();
   const [overwrite, setOverwrite] = useState(false);
   const [preview, setPreview] = useState<p.RulePreviewResponse>();
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   async function run(apply: boolean) {
+    setBusy(true);
     try {
-      setPreview(
-        fromJson(
-          p.RulePreviewResponseSchema,
-          await request(
-            "categorization-rules/preview",
-            "POST",
-            toJson(
-              p.BulkRequestSchema,
-              create(p.BulkRequestSchema, {
-                overwriteManual: overwrite,
-                apply,
-              }),
-            ),
+      const response = fromJson(
+        p.RulePreviewResponseSchema,
+        await request(
+          "categorization-rules/preview",
+          "POST",
+          toJson(
+            p.BulkRequestSchema,
+            create(p.BulkRequestSchema, { overwriteManual: overwrite, apply }),
           ),
         ),
       );
-      if (apply) refresh();
+      setPreview(apply ? undefined : response);
+      if (apply) {
+        refresh();
+        toast.show(t("rulesApplied", { count: response.matches.length }));
+      }
       setError(undefined);
     } catch (e) {
       setError(e);
+    } finally {
+      setBusy(false);
     }
   }
   return (
-    <div className="finance-rule-preview">
-      <p className="finance-report-note">{t("previewRulesHelp")}</p>
-      <FormField>
-        <Checkbox
-          id="rules-overwrite-manual"
-          checked={overwrite}
-          onChange={(e) => setOverwrite(e.target.checked)}
-        >
-          {t("overwriteManual")}
-        </Checkbox>
-      </FormField>
-      <Flex gap="small" wrap>
-        <Button
-          id="rules-preview-button"
-          onClick={() => {
-            void run(false);
-          }}
-        >
-          {t("preview")}
-        </Button>
-        <Button
-          id="rules-apply-button"
-          disabled={!preview}
-          onClick={() => {
-            void run(true);
-          }}
-        >
-          {t("applyRules")}
-        </Button>
-      </Flex>
+    <Section
+      title={t("previewRules")}
+      footer={t("previewRulesHelp")}
+      id="rules-preview-toggle"
+    >
       {error ? <ErrorNotice error={error} /> : null}
-      {preview && (
-        <>
-          <Typography.Paragraph>
-            {t("matches", { count: preview.matches.length })}
-          </Typography.Paragraph>
-          {preview.matches.map((match, index) => (
-            <Typography.Paragraph key={index}>
-              {match.transactionId.slice(0, 8)} ·{" "}
-              {match.reasons.map((r) => t(r)).join(", ")}
-            </Typography.Paragraph>
-          ))}
-        </>
-      )}
-    </div>
+      <List>
+        <FieldRow label={t("overwriteManual")}>
+          <Switch
+            id="rules-overwrite-manual"
+            label={t("overwriteManual")}
+            checked={overwrite}
+            onChange={(value) => {
+              setOverwrite(value);
+              setPreview(undefined);
+            }}
+          />
+        </FieldRow>
+        <Row
+          id="rules-preview-button"
+          tone="link"
+          onClick={() => void run(false)}
+          title={busy && !preview ? t("loading") : t("preview")}
+        />
+        {preview ? (
+          <>
+            <Row
+              title={t("matches", { count: preview.matches.length })}
+              {...(preview.matches.length
+                ? {
+                    subtitle: [
+                      ...new Set(
+                        preview.matches.flatMap((m) =>
+                          m.reasons.map((r) => t(r)),
+                        ),
+                      ),
+                    ]
+                      .slice(0, 3)
+                      .join(", "),
+                  }
+                : {})}
+            />
+            {preview.matches.length ? (
+              <Row
+                id="rules-apply-button"
+                tone="link"
+                onClick={() => void run(true)}
+                title={t("applyRules")}
+              />
+            ) : null}
+          </>
+        ) : null}
+      </List>
+    </Section>
   );
 }

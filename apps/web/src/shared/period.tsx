@@ -1,8 +1,7 @@
-import { LeftOutlined, RightOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 
-import { Button, Segmented } from "./design-system.tsx";
+import { Icon } from "../ui/icons.tsx";
 
 /** A calendar month (1–12), a whole year (month 0) or all time (year 0). */
 export type Period = { year: number; month: number };
@@ -93,76 +92,66 @@ export function usePeriod(fallback: Period) {
   return [period, setPeriod] as const;
 }
 
-/** One period control for every money screen: ‹ December 2026 › plus Month/Year. */
-export function PeriodPicker({
+/** ‹ December 2026 › — steps through months or years. */
+export function PeriodStepper({
   id,
   period,
   onChange,
-  modes = ["month", "year"],
-  timezone,
 }: {
   id?: string;
   period: Period;
   onChange: (period: Period) => void;
-  modes?: ("month" | "year" | "all")[];
-  timezone?: string;
 }) {
   const { t, i18n } = useTranslation();
-  const mode = !period.year ? "all" : period.month ? "month" : "year";
-  const now = currentPeriod(timezone);
+  if (!period.year)
+    return (
+      <span className="capsule-button" {...(id ? { id } : {})}>
+        {t("allTime")}
+      </span>
+    );
   return (
-    <div className="finance-period-picker" id={id}>
-      <div
-        className={`finance-period-stepper ${mode === "all" ? "is-static" : ""}`}
+    <div
+      className="stepper"
+      style={{ height: 44, borderRadius: 22, alignItems: "center" }}
+      {...(id ? { id } : {})}
+    >
+      <button
+        type="button"
+        aria-label={t("previousPeriod")}
+        onClick={() => onChange(shiftPeriod(period, -1))}
+        style={{ width: 40, height: 44 }}
       >
-        {mode !== "all" && (
-          <Button
-            type="text"
-            htmlType="button"
-            icon={<LeftOutlined />}
-            aria-label={t("previousPeriod")}
-            onClick={() => onChange(shiftPeriod(period, -1))}
-          />
-        )}
-        <span className="finance-period-label" aria-live="polite">
-          {periodLabel(period, i18n.language, t("allTime"))}
-        </span>
-        {mode !== "all" && (
-          <Button
-            type="text"
-            htmlType="button"
-            icon={<RightOutlined />}
-            aria-label={t("nextPeriod")}
-            onClick={() => onChange(shiftPeriod(period, 1))}
-          />
-        )}
-      </div>
-      {modes.length > 1 && (
-        <Segmented
-          size="small"
-          value={mode}
-          onChange={(value) => {
-            const year = period.year || now.year;
-            onChange(
-              value === "all"
-                ? allTime
-                : value === "year"
-                  ? { year, month: 0 }
-                  : { year, month: year === now.year ? now.month : 1 },
-            );
-          }}
-          options={modes.map((value) => ({
-            value,
-            label: t(
-              value === "month"
-                ? "periodMonth"
-                : value === "year"
-                  ? "periodYear"
-                  : "periodAll",
-            ),
-          }))}
-        />
-      )}
+        <Icon name="chevronLeft" size={18} weight={2.4} />
+      </button>
+      <span
+        className="t-subhead"
+        aria-live="polite"
+        style={{
+          width: "auto",
+          background: "none",
+          margin: 0,
+          fontWeight: 600,
+          whiteSpace: "nowrap",
+        }}
+      >
+        {periodLabel(period, i18n.language)}
+      </span>
+      <button
+        type="button"
+        aria-label={t("nextPeriod")}
+        onClick={() => onChange(shiftPeriod(period, 1))}
+        style={{ width: 40, height: 44 }}
+      >
+        <Icon name="chevronRight" size={18} weight={2.4} />
+      </button>
     </div>
+  );
+}
+
+/** The months around a period, newest first, for a title menu. */
+export function nearbyMonths(around: Period, count = 6): Period[] {
+  const base = around.month ? around : { ...around, month: 12 };
+  return Array.from({ length: count }, (_, index) =>
+    shiftPeriod(base, 1 - index),
   );
 }

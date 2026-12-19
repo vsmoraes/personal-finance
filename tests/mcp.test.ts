@@ -334,6 +334,7 @@ describe("assistant connectors", () => {
       "list_plans",
       "list_recurring_commitments",
       "list_rules",
+      "move_budget",
       "preview_import",
       "preview_rules",
       "recategorize_transactions",
@@ -701,6 +702,135 @@ describe("assistant connectors", () => {
         })
       ).content[0]?.text,
     ).toMatch(/before the start month/);
+  });
+
+  it("moves budget between categories for one month only", async () => {
+    const { access_token: token } = await connect({ allowWrite: true });
+    await call(token, "set_budget", {
+      category: "Groceries",
+      amount: 500,
+      start_month: "2026-01",
+    });
+    await call(token, "set_budget", {
+      category: "Dining",
+      amount: 200,
+      start_month: "2026-03",
+    });
+    const moved = await call(token, "move_budget", {
+      from_category: "groceries",
+      to_category: "Dining",
+      amount: 80,
+      month: "2026-03",
+    });
+    expect(moved.isError, moved.content[0]?.text).toBeFalsy();
+    expect(moved.content[0]?.text).toMatch(
+      /Moved €80\.00 from Groceries to Dining for March 2026\. Groceries is now €420\.00 and Dining €280\.00/,
+    );
+    const listed = (await call(token, "list_budgets")).structuredContent?.[
+      "budgets"
+    ] as {
+      category: string;
+      startMonth: string;
+      endMonth: string | null;
+      amount: string;
+    }[];
+    // March changes alone; Dining's ongoing budget now starts in April.
+    expect(
+      listed.map((b) => [b.category, b.startMonth, b.endMonth, b.amount]),
+    ).toEqual([
+      ["Dining", "2026-03", "2026-03", "€280.00"],
+      ["Dining", "2026-04", null, "€200.00"],
+      ["Groceries", "2026-01", null, "€500.00"],
+      ["Groceries", "2026-03", "2026-03", "€420.00"],
+    ]);
+    const tooMuch = await call(token, "move_budget", {
+      from_category: "Groceries",
+      to_category: "Dining",
+      amount: 5000,
+      month: "2026-03",
+    });
+    expect(tooMuch.content[0]?.text).toMatch(/below zero/);
+    expect(tooMuch.content[0]?.text).toMatch(/Nothing was changed/);
+    const same = await call(token, "move_budget", {
+      from_category: "Dining",
+      to_category: "dining",
+      amount: 1,
+    });
+    expect(same.content[0]?.text).toMatch(/two different categories/);
+  });
+
+  it("deletes several transactions together", async () => {
+    const { access_token: token } = await connect({ allowWrite: true });
+    const ids: string[] = [];
+    for (const amount of [10, 20, 30]) {
+      const added = await call(token, "add_transaction", {
+        amount,
+        category: "Groceries",
+        date: "2026-02-03",
+      });
+      ids.push((added.structuredContent?.["transaction"] as { id: string }).id);
+    }
+    const removed = await call(token, "delete_transaction", {
+      ids: ids.slice(0, 2),
+    });
+    expect(removed.isError, removed.content[0]?.text).toBeFalsy();
+    expect(removed.content[0]?.text).toBe("Deleted 2 transactions.");
+    const left = await call(token, "search_transactions", {
+      from: "2026-02-01",
+      to: "2026-02-28",
+    });
+    expect(
+      (left.structuredContent?.["transactions"] as { id: string }[]).map(
+        (t) => t.id,
+      ),
+    ).toEqual([ids[2]]);
+    const missing = await call(token, "delete_transaction", {
+      ids: [ids[2], "no-such-id"],
+    });
+    expect(missing.content[0]?.text).toMatch(/Nothing was deleted/);
+  });
+
+  it("reports the pace of this month's spending and each plan's effect", async () => {
+    const { access_token: token } = await connect({ allowWrite: true });
+    const today = new Date().toISOString().slice(0, 10);
+    await call(token, "set_budget", {
+      category: "Groceries",
+      amount: 300,
+      start_month: today.slice(0, 7),
+    });
+    await call(token, "add_transaction", {
+      amount: 90,
+      category: "Groceries",
+      date: today,
+    });
+    const status = await call(token, "get_budget_status", {});
+    expect(status.isError, status.content[0]?.text).toBeFalsy();
+    expect(status.content[0]?.text).toMatch(
+      /€90\.00 spent against an even pace/,
+    );
+    expect(status.structuredContent?.["pace"]).toMatchObject({
+      spentSoFar: "€90.00",
+    });
+    await call(token, "save_plan", {
+      name: "Bike",
+      changes: [
+        {
+          month: `${Number(today.slice(0, 4)) + 1}-05`,
+          category: "Transportation",
+          amount: 700,
+          extra: true,
+        },
+      ],
+    });
+    const forecast = await call(token, "get_forecast", {
+      year: Number(today.slice(0, 4)) + 1,
+      plan: "Bike",
+    });
+    expect(forecast.content[0]?.text).toMatch(/Without the plan: net savings/);
+    expect(forecast.content[0]?.text).toMatch(/What-if plans: Bike −€700\.00/);
+    expect(forecast.structuredContent?.["plans"]).toEqual([
+      expect.objectContaining({ plan: "Bike", change: "−€700.00" }),
+    ]);
   });
 
   it("manages recurring commitments and what-if plans, and forecasts with them", async () => {
