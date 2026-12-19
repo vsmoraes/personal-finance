@@ -1,21 +1,19 @@
-import { CheckOutlined, HomeOutlined, UserOutlined } from "@ant-design/icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { MenuEntry } from "../ui/overlays.tsx";
 import {
   type Account,
   AccountContext,
   type AccountsResponse,
-  useAccountName,
   useAccounts,
 } from "./account-context.tsx";
 import { request, setCurrentAccount } from "./api.ts";
-import { ErrorNotice, Loading, Retry } from "./ui.tsx";
+import { ErrorNotice, Loading } from "./ui.tsx";
 
 export {
   type Account,
-  AccountBadge,
   type Invite,
   useAccountName,
   useAccounts,
@@ -87,10 +85,12 @@ export function AccountProvider({
   if (query.isPending) return <Loading />;
   if (query.error || !value)
     return (
-      <>
-        <ErrorNotice error={query.error ?? new Error("ACCOUNT_NOT_FOUND")} />
-        <Retry onClick={() => void query.refetch()} />
-      </>
+      <div className="page">
+        <ErrorNotice
+          error={query.error ?? new Error("ACCOUNT_NOT_FOUND")}
+          onRetry={() => void query.refetch()}
+        />
+      </div>
     );
   return (
     <AccountContext.Provider value={value}>
@@ -99,52 +99,25 @@ export function AccountProvider({
   );
 }
 
-/** Personal and household accounts, with a tick on the open one. */
-export function AccountSwitcher({
-  onSwitch,
-  idPrefix = "account-switch",
-}: {
-  onSwitch?: () => void;
-  /** Keeps IDs unique when the switcher appears twice on a page. */
-  idPrefix?: string;
-}) {
+/** Menu entries for switching between personal and household accounts. */
+export function useAccountMenu(): MenuEntry[] {
   const { t } = useTranslation();
   const { accounts, current, switchTo } = useAccounts();
-  const personal = useAccountName(accounts[0]);
-  if (accounts.length < 2) return null;
-  return (
-    <div
-      className="finance-account-switcher"
-      role="radiogroup"
-      aria-label={t("account")}
-    >
-      {accounts.map((account) => {
-        const active = account.id === current.id;
-        return (
-          <button
-            key={account.id}
-            id={`${idPrefix}-${account.kind}`}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            className={active ? "active" : ""}
-            onClick={() => {
-              if (!active) switchTo(account.id);
-              onSwitch?.();
-            }}
-          >
-            {account.kind === "household" ? (
-              <HomeOutlined aria-hidden />
-            ) : (
-              <UserOutlined aria-hidden />
-            )}
-            <span className="label">
-              {account.kind === "personal" ? personal : account.name}
-            </span>
-            {active && <CheckOutlined aria-hidden className="tick" />}
-          </button>
-        );
-      })}
-    </div>
-  );
+  if (accounts.length < 2) return [];
+  return [
+    { kind: "heading", label: t("account") },
+    ...accounts.map(
+      (account): MenuEntry => ({
+        id: `account-switch-${account.kind}`,
+        label:
+          account.kind === "personal" ? t("personalAccount") : account.name,
+        icon: account.kind === "household" ? "people" : "person",
+        checked: account.id === current.id,
+        onSelect: () => {
+          if (account.id !== current.id) switchTo(account.id);
+        },
+      }),
+    ),
+    { kind: "separator" },
+  ];
 }

@@ -56,6 +56,12 @@ Settings are a single application-wide message. The default currency is a prefer
 
 `/reports/dashboard`, `/reports/monthly`, `/reports/categories`, and `/reports/forecast` accept `year` and `currencyCode` (defaults to the entry currency setting); category reports accept `month` (0 means entire year). Forecast accepts optional `scenarioId` and `asOfDate`. Detail `rows` and `totals` are separate fields. Monthly rows always have twelve entries. Report amounts are original minor-unit strings for the selected currency. Transactions, budgets, commitments, and scenario overrides in other currencies are excluded. Optional budgets/variances distinguish absent budgets from zero. `savingsRate` is an exact integer count of basis points, or an empty value for zero income.
 
+`/reports/daily` needs `year` and `month` and returns one row per day of that month, keyed `YYYY-MM-DD`; its totals carry the month's budget and variance. Every report row has `budgetedExpenses`: spending in budgeted categories that counts toward budgets, which is what `variance` is measured against. With a `scenarioId`, the forecast also returns `baseline`, the same year without that what-if. Every forecast returns `scenarioImpacts`: for each what-if, the year's net savings with it and the `difference` from the year without it.
+
+`POST /budgets/move` takes `{month, fromCategoryId, toCategoryId, amount}` and moves that amount of budget for that month only, in one transaction: each category gets a budget for that month alone, and a budget that started that month and runs on moves to start the next month. It answers `400 BUDGET_TOO_SMALL` if the source would go below zero, and returns the two month budgets.
+
+`POST /transactions/bulk-delete` takes `{transactions: [{id, version}]}` (1–500) and deletes them all, or none with `409 CONFLICT` if any changed, answering `{deleted: n}`.
+
 ## Imports and exports
 
 `POST /imports` receives a filename, base64 CSV content, source, mapping, and parsing preferences; empty mappings return header detection. A mapped request persists a normalized preview with row errors, duplicate flags, and rule reasons. `POST /imports/:id/confirm` requires an idempotency header; the import ID itself is the durable idempotency scope. Any invalid row prevents all writes. `/imports/:id/errors` downloads row errors. `GET /export?format=csv` exports transactions; `format=json` exports all financial resources and settings.

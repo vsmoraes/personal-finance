@@ -192,12 +192,24 @@ message ReportRow {
   optional int64 variance = 6;
   string savings_rate = 7;
   bool actual = 8;
+  // Spending that counts toward budgets: budgeted categories, included in budget.
+  int64 budgeted_expenses = 9;
 }
 message ReportResponse {
   repeated ReportRow rows = 1;
   ReportRow totals = 2;
   string currency_code = 3;
   repeated Transaction recent_transactions = 4;
+  // Forecast only: the same year without the chosen what-if, for comparison.
+  repeated ReportRow baseline = 5;
+  // Forecast only: how each what-if changes the year's net savings.
+  repeated ScenarioImpact scenario_impacts = 6;
+}
+message ScenarioImpact {
+  string scenario_id = 1;
+  int64 net_savings = 2;
+  // Net savings with the what-if minus net savings without it.
+  int64 difference = 3;
 }
 message ScenarioOverride {
   string month = 1;
@@ -225,6 +237,21 @@ message BudgetCopyRequest {
   repeated string target_months = 2;
   int32 source_year = 3;
   int32 target_year = 4;
+}
+// Moves part of one category's budget to another for a single month.
+message BudgetMoveRequest {
+  string month = 1 [(buf.validate.field).string.pattern = "^[0-9]{4}-(0[1-9]|1[0-2])$"];
+  string from_category_id = 2 [(buf.validate.field).string.min_len = 1];
+  string to_category_id = 3 [(buf.validate.field).string.min_len = 1];
+  Money amount = 4 [(buf.validate.field).required = true];
+}
+// Deletes several transactions at once; versions guard against lost updates.
+message BulkDeleteRequest {
+  repeated TransactionVersion transactions = 1 [(buf.validate.field).repeated = {min_items: 1, max_items: 500}];
+}
+message TransactionVersion {
+  string id = 1 [(buf.validate.field).string.min_len = 1];
+  int32 version = 2;
 }
 message ImportRequest {
   string filename = 1;

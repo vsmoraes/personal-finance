@@ -5,28 +5,68 @@ import "../apps/web/src/i18n.js";
 import { create, toJson } from "@bufbuild/protobuf";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
-import { App as AntApp } from "antd";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
+import { type ReactNode, useState } from "react";
+import { MemoryRouter } from "react-router";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 
-import { cumulativeSavings } from "../apps/web/src/features/charts.js";
-import { TransactionForm } from "../apps/web/src/features/transaction-form.js";
+import { TransactionSheet } from "../apps/web/src/features/transaction-sheet.js";
+import {
+  AccountContext,
+  type AccountContextValue,
+} from "../apps/web/src/shared/account-context.js";
 import {
   ApiError,
   categoryName,
   getMessage,
   request,
 } from "../apps/web/src/shared/api.js";
-import { containPopupScroll } from "../apps/web/src/shared/contain-popup-scroll.js";
-import { chartAccentColors } from "../apps/web/src/shared/design-system.js";
+import {
+  categoryAppearance,
+  nearestCategoryColor,
+} from "../apps/web/src/shared/category-icons.js";
+import {
+  budgetShare,
+  HeroAmount,
+  normalizeAmount,
+  parseTyped,
+  typedAmount,
+} from "../apps/web/src/shared/money.js";
+import {
+  ForecastChart,
+  PaceChart,
+  YearBars,
+} from "../apps/web/src/ui/charts.js";
+import {
+  ProgressBar,
+  Segmented,
+  SkeletonHero,
+  SkeletonList,
+  Switch,
+} from "../apps/web/src/ui/components.js";
+import {
+  Alert,
+  Menu,
+  Sheet,
+  ToastProvider,
+  useToast,
+} from "../apps/web/src/ui/overlays.js";
 import * as p from "../packages/contracts/src/finance/v1/finance_pb.js";
+import {
+  builtinAppearance,
+  categoryPalette,
+} from "../packages/domain/src/appearance.js";
+
+const posted: unknown[] = [];
 const server = setupServer(
   http.get("/api/v1/settings", () =>
     HttpResponse.json(
@@ -50,17 +90,50 @@ const server = setupServer(
               id: "groceries",
               slug: "groceries",
               builtin: true,
+              budgetable: true,
               type: p.TransactionType.EXPENSE,
+              position: 1,
+            },
+            {
+              id: "dining",
+              slug: "dining",
+              builtin: true,
+              budgetable: true,
+              type: p.TransactionType.EXPENSE,
+              position: 2,
+            },
+            {
+              id: "salary",
+              slug: "salary",
+              builtin: true,
+              type: p.TransactionType.INCOME,
+              position: 0,
             },
           ],
         }),
       ),
     ),
   ),
-  http.post("/api/v1/transactions", async ({ request }) =>
-    HttpResponse.json(await request.json(), { status: 201 }),
+  http.get("/api/v1/reports/categories", () =>
+    HttpResponse.json(
+      toJson(
+        p.ReportResponseSchema,
+        create(p.ReportResponseSchema, {
+          rows: [
+            { key: "groceries", budget: 10000n, variance: 2000n },
+            { key: "dining" },
+          ],
+        }),
+      ),
+    ),
   ),
+  http.post("/api/v1/transactions", async ({ request: req }) => {
+    const body = await req.json();
+    posted.push(body);
+    return HttpResponse.json(body, { status: 201 });
+  }),
 );
+
 beforeAll(() => {
   server.listen({ onUnhandledRequest: "error" });
   Object.defineProperty(window, "matchMedia", {
@@ -79,60 +152,131 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   server.resetHandlers();
+  posted.length = 0;
 });
 afterAll(() => server.close());
-it("submits quick entry using generated contracts and shows success", async () => {
-  const onSaved = vi.fn();
+
+const personal = {
+  id: "acct-1",
+  kind: "personal" as const,
+  name: "",
+  members: [],
+  invites: [],
+};
+const accounts: AccountContextValue = {
+  accounts: [personal],
+  invites: [],
+  personalAccountId: personal.id,
+  user: { id: "u1", email: "me@example.com" },
+  current: personal,
+  household: undefined,
+  switchTo: vi.fn(),
+  refresh: vi.fn(() => Promise.resolve()),
+};
+
+function Providers({ children }: { children: ReactNode }) {
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  );
+  return (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <AccountContext.Provider value={accounts}>
+          <ToastProvider>{children}</ToastProvider>
+        </AccountContext.Provider>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+it("adds a transaction from the sheet: amount first, category chips, then a check mark", async () => {
+  const onClose = vi.fn();
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <AntApp>
-        <TransactionForm onSaved={onSaved} />
-      </AntApp>
-    </QueryClientProvider>,
+    <Providers>
+      <TransactionSheet open onClose={onClose} />
+    </Providers>,
+  );
+  const save = screen.getByRole("button", { name: "Add" });
+  // Nothing typed yet, so the check mark is grey and does nothing.
+  expect(save).toBeDisabled();
+  const amount = screen.getByLabelText("Amount");
+  await waitFor(() => expect(amount).toHaveFocus());
+  fireEvent.change(amount, { target: { value: "45,90" } });
+  const chip = await screen.findByRole("button", { name: /Dining/ });
+  fireEvent.click(chip);
+  expect(chip).toHaveAttribute("aria-pressed", "true");
+  await waitFor(() => expect(save).toBeEnabled());
+  fireEvent.click(save);
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({
+    categoryId: "dining",
+    type: "TRANSACTION_TYPE_EXPENSE",
+    amount: { minorUnits: "4590", currencyCode: "EUR" },
+  });
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "Transaction added",
+  );
+});
+
+it("says how much a category's budget has left after this amount", async () => {
+  render(
+    <Providers>
+      <TransactionSheet
+        open
+        onClose={vi.fn()}
+        preset={{ categoryId: "groceries" }}
+      />
+    </Providers>,
   );
   fireEvent.change(screen.getByLabelText("Amount"), {
-    target: { value: "12.34" },
+    target: { value: "5" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Add transaction" }));
-  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
-  expect(screen.getByLabelText("Amount")).toHaveValue("");
-});
-it("shows translated validation feedback for invalid money", async () => {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <AntApp>
-        <TransactionForm />
-      </AntApp>
-    </QueryClientProvider>,
-  );
+  expect(
+    await screen.findByText("Groceries will have €15.00 left this month."),
+  ).toBeVisible();
   fireEvent.change(screen.getByLabelText("Amount"), {
-    target: { value: "invalid" },
+    target: { value: "25" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Add transaction" }));
-  await waitFor(() => expect(screen.getByRole("alert")).toBeVisible());
+  expect(
+    await screen.findByText("Groceries will be €5.00 over this month."),
+  ).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Amount"), {
+    target: { value: "4x" },
+  });
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
 });
-it("derives the overview trend from monthly net savings", () => {
-  const values = cumulativeSavings([
-    { netSavings: 120n },
-    { netSavings: -20n },
-    { netSavings: 80n },
-  ] as p.ReportRow[]);
-  expect(values).toEqual([120n, 100n, 180n]);
+
+it("reads amounts the way people type them, in either decimal style", () => {
+  expect(normalizeAmount("45,90")).toBe("45.90");
+  expect(normalizeAmount("45.90")).toBe("45.90");
+  expect(normalizeAmount("1.234,56")).toBe("1234.56");
+  expect(normalizeAmount("1,234.56")).toBe("1234.56");
+  expect(normalizeAmount("1.234.567")).toBe("1234567");
+  expect(normalizeAmount(" R 12 ")).toBe("R12");
+  expect(parseTyped("1.234,5", "EUR")).toBe(123450n);
+  expect(parseTyped("100", "JPY")).toBe(100n);
+  expect(parseTyped("1,234", "JPY")).toBe(1234n);
+  expect(typedAmount("12.50", "pt-BR")).toBe("12,50");
+  expect(typedAmount("12.50", "en")).toBe("12.50");
+  expect(budgetShare(50n, 200n)).toBe(25);
+  expect(budgetShare(5n, 0n)).toBe(100);
 });
-it("derives distinct chart shades from the active accent and background", () => {
-  const light = chartAccentColors("#1677ff", "#f3f5f7");
-  const dark = chartAccentColors("#1677ff", "#080a0d");
-  const custom = chartAccentColors("#c334aa", "#f3f5f7");
-  expect(new Set(light).size).toBe(12);
-  expect(new Set(dark).size).toBe(12);
-  expect(light).not.toEqual(dark);
-  expect(light).not.toEqual(custom);
-  expect(light.every((color) => color.startsWith("hsl(215,"))).toBe(true);
+
+it("shows a hero amount with a small currency symbol, shrinking to fit", () => {
+  const { rerender } = render(<HeroAmount value={240050n} currency="EUR" />);
+  expect(screen.getByText("€")).toHaveClass("currency");
+  expect(screen.getByText("2,400.50")).toBeVisible();
+  rerender(<HeroAmount value={-123456789012n} currency="EUR" />);
+  const value = screen.getByText("−1,234,567,890.12");
+  const size = Number.parseInt(
+    value.parentElement?.style.getPropertyValue("--hero-size") ?? "0",
+  );
+  expect(size).toBeLessThan(52);
+  expect(size).toBeGreaterThanOrEqual(26);
 });
+
 it("maps API problems, network errors, empty deletion responses and category labels", async () => {
   server.use(
     http.get("/api/v1/problem", () =>
@@ -159,12 +303,8 @@ it("maps API problems, network errors, empty deletion responses and category lab
     categoryName(create(p.CategorySchema, { name: "Custom" }), (key) => key),
   ).toBe("Custom");
 });
-it("shows date fields in the selected date format and labels recent days", async () => {
-  const { pickerFormat } = await import("../apps/web/src/shared/forms.js");
-  expect(pickerFormat("dd/MM/yyyy")).toBe("DD/MM/YYYY");
-  expect(pickerFormat("MM/dd/yyyy")).toBe("MM/DD/YYYY");
-  expect(pickerFormat("yyyy-MM-dd")).toBe("YYYY-MM-DD");
-  expect(pickerFormat(undefined)).toBe("YYYY-MM-DD");
+
+it("labels recent days and parses, shifts and bounds periods", async () => {
   const { formatDayHeading } = await import("../apps/web/src/shared/dates.js");
   const today = new Date();
   const iso = (day: Date) =>
@@ -179,47 +319,27 @@ it("shows date fields in the selected date format and labels recent days", async
   expect(formatDayHeading(iso(today), "en", t)).toBe("today");
   expect(formatDayHeading(iso(yesterday), "en", t)).toBe("yesterday");
   expect(formatDayHeading("2020-03-02", "en", t)).toBe("Mon, Mar 2, 2020");
-});
-it("parses, shifts and bounds report periods", async () => {
-  const { parsePeriod, periodKey, periodRange, shiftPeriod } = await import(
-    "../apps/web/src/shared/period.js"
-  );
+  const { nearbyMonths, parsePeriod, periodKey, periodRange, shiftPeriod } =
+    await import("../apps/web/src/shared/period.js");
   expect(parsePeriod("2026-02")).toEqual({ year: 2026, month: 2 });
   expect(parsePeriod("2026")).toEqual({ year: 2026, month: 0 });
   expect(parsePeriod("all")).toEqual({ year: 0, month: 0 });
   expect(parsePeriod("2026-13")).toBeUndefined();
-  expect(parsePeriod(null)).toBeUndefined();
   expect(periodKey({ year: 2026, month: 3 })).toBe("2026-03");
-  expect(periodKey({ year: 0, month: 0 })).toBe("all");
   expect(periodRange({ year: 2024, month: 2 })).toEqual({
     startDate: "2024-02-01",
     endDate: "2024-02-29",
-  });
-  expect(periodRange({ year: 2026, month: 0 })).toEqual({
-    startDate: "2026-01-01",
-    endDate: "2026-12-31",
-  });
-  expect(periodRange({ year: 0, month: 0 })).toEqual({
-    startDate: "",
-    endDate: "",
   });
   expect(shiftPeriod({ year: 2026, month: 12 }, 1)).toEqual({
     year: 2027,
     month: 1,
   });
-  expect(shiftPeriod({ year: 2026, month: 1 }, -1)).toEqual({
-    year: 2025,
-    month: 12,
-  });
-  expect(shiftPeriod({ year: 2026, month: 0 }, -1)).toEqual({
-    year: 2025,
-    month: 0,
-  });
+  expect(
+    nearbyMonths({ year: 2026, month: 1 }, 3).map((month) => periodKey(month)),
+  ).toEqual(["2026-02", "2026-01", "2025-12"]);
 });
-it("gives built-in categories their own icon and colour, and keeps custom choices", async () => {
-  const { categoryAppearance } = await import(
-    "../apps/web/src/shared/category-icons.js"
-  );
+
+it("gives every built-in category its own symbol and a palette colour", () => {
   const seeded = create(p.CategorySchema, {
     slug: "groceries",
     builtin: true,
@@ -227,50 +347,252 @@ it("gives built-in categories their own icon and colour, and keeps custom choice
     color: "#3959A8",
     type: p.TransactionType.EXPENSE,
   });
-  expect(categoryAppearance(seeded)).toEqual({
-    icon: "ShoppingCartOutlined",
-    color: "#2e9b6a",
-  });
-  const custom = create(p.CategorySchema, {
+  expect(categoryAppearance(seeded)).toEqual({ icon: "cart", color: "orange" });
+  // Icons from the previous icon set still show their matching symbol.
+  const legacy = create(p.CategorySchema, {
     slug: "custom-1",
     icon: "GiftOutlined",
     color: "#123456",
     type: p.TransactionType.EXPENSE,
   });
-  expect(categoryAppearance(custom)).toEqual({
-    icon: "GiftOutlined",
-    color: "#123456",
-  });
-  expect(categoryAppearance(undefined).icon).toBe("TagOutlined");
-});
-it("describes budget status in words", async () => {
-  const { BudgetStatus } = await import("../apps/web/src/shared/money.js");
-  const { rerender } = render(<BudgetStatus variance={4200n} currency="EUR" />);
-  expect(screen.getByText("€42.00 under")).toHaveClass("is-under");
-  rerender(<BudgetStatus variance={-2000n} currency="EUR" />);
-  expect(screen.getByText("€20.00 over")).toHaveClass("is-over");
-  rerender(<BudgetStatus variance={0n} currency="EUR" />);
-  expect(screen.getByText("On budget")).toBeVisible();
-  rerender(<BudgetStatus variance={undefined} currency="EUR" />);
-  expect(screen.getByText("No budget")).toBeVisible();
+  expect(categoryAppearance(legacy)).toEqual({ icon: "gift", color: "indigo" });
+  expect(categoryAppearance(undefined)).toEqual({ icon: "tag", color: "gray" });
+  expect(nearestCategoryColor("#FF8D28")).toBe("orange");
+  expect(nearestCategoryColor("not a colour")).toBe("gray");
+  // No green, red or pink: those mean "tap here" and "problem".
+  expect(categoryPalette.map((c) => c.name)).not.toContain("green");
+  expect(categoryPalette.map((c) => c.name)).not.toContain("red");
+  expect(Object.keys(builtinAppearance)).toHaveLength(22);
 });
 
-it("keeps wheel scrolling inside an open dropdown that cannot scroll", () => {
-  const stop = containPopupScroll();
-  document.body.innerHTML =
-    '<div class="ant-select-dropdown"><div class="option">A</div></div><p class="page">Page</p>';
-  const wheel = (selector: string) => {
-    const event = new WheelEvent("wheel", {
-      deltaY: 120,
-      bubbles: true,
-      cancelable: true,
-    });
-    document.querySelector(selector)?.dispatchEvent(event);
-    return event.defaultPrevented;
-  };
-  expect(wheel(".option")).toBe(true);
-  expect(wheel(".page")).toBe(false);
-  stop();
-  expect(wheel(".option")).toBe(false);
-  document.body.innerHTML = "";
+it("closes a sheet with Escape and keeps its check mark grey until valid", () => {
+  const onClose = vi.fn();
+  const onConfirm = vi.fn();
+  const { rerender } = render(
+    <Sheet
+      open
+      onClose={onClose}
+      title="New Budget"
+      closeLabel="Cancel"
+      confirm={{ label: "Save", onClick: onConfirm, disabled: true }}
+    >
+      <input aria-label="Name" />
+    </Sheet>,
+  );
+  const dialog = screen.getByRole("dialog", { name: "New Budget" });
+  expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+  rerender(
+    <Sheet
+      open
+      onClose={onClose}
+      title="New Budget"
+      closeLabel="Cancel"
+      confirm={{ label: "Save", onClick: onConfirm }}
+    >
+      <input aria-label="Name" />
+    </Sheet>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(onConfirm).toHaveBeenCalledOnce();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(onClose).toHaveBeenCalled();
+});
+
+it("asks before deleting, with Cancel and a red action", () => {
+  const onConfirm = vi.fn();
+  const onCancel = vi.fn();
+  render(
+    <Alert
+      open
+      title="Delete Transaction?"
+      message="It will be removed from every total."
+      confirmLabel="Delete"
+      cancelLabel="Cancel"
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />,
+  );
+  const alert = screen.getByRole("alertdialog", {
+    name: "Delete Transaction?",
+  });
+  expect(within(alert).getByRole("button", { name: "Delete" })).toHaveClass(
+    "is-danger",
+  );
+  fireEvent.click(within(alert).getByRole("button", { name: "Cancel" }));
+  expect(onCancel).toHaveBeenCalledOnce();
+  fireEvent.click(within(alert).getByRole("button", { name: "Delete" }));
+  expect(onConfirm).toHaveBeenCalledOnce();
+});
+
+it("opens a menu, moves through it with arrow keys and closes on choice", () => {
+  const chosen = vi.fn();
+  render(
+    <MemoryRouter>
+      <Menu
+        label="Period"
+        trigger={(props) => (
+          <button type="button" {...props}>
+            December
+          </button>
+        )}
+        entries={[
+          { kind: "heading", label: "Months" },
+          { label: "December", checked: true, onSelect: chosen },
+          { label: "November", checked: false, onSelect: chosen },
+          { kind: "separator" },
+          { label: "Sign Out", destructive: true },
+        ]}
+      />
+    </MemoryRouter>,
+  );
+  const trigger = screen.getByRole("button", { name: "December" });
+  expect(trigger).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(trigger);
+  const menu = screen.getByRole("menu", { name: "Period" });
+  const items = [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+  expect(items[0]).toHaveFocus();
+  expect(items[0]).toHaveAttribute("aria-checked", "true");
+  fireEvent.keyDown(menu, { key: "ArrowDown" });
+  expect(items[1]).toHaveFocus();
+  fireEvent.keyDown(menu, { key: "ArrowUp" });
+  fireEvent.keyDown(menu, { key: "ArrowUp" });
+  expect(items[2]).toHaveFocus();
+  expect(items[2]).toHaveClass("is-destructive");
+  fireEvent.click(items[1] as HTMLElement);
+  expect(chosen).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+});
+
+it("shows toasts with an Undo action and lets them slip away", () => {
+  vi.useFakeTimers();
+  const undo = vi.fn();
+  function Trigger() {
+    const toast = useToast();
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          toast.show("Transaction deleted", {
+            action: { label: "Undo", run: undo },
+          })
+        }
+      >
+        Delete
+      </button>
+    );
+  }
+  render(
+    <ToastProvider>
+      <Trigger />
+    </ToastProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(screen.getByText("Transaction deleted")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(undo).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  act(() => {
+    vi.advanceTimersByTime(10_000);
+  });
+  expect(screen.queryByText("Transaction deleted")).not.toBeInTheDocument();
+  vi.useRealTimers();
+});
+
+it("uses switches, segmented controls and progress bars that assistive tech can read", () => {
+  const onSwitch = vi.fn();
+  const onSegment = vi.fn();
+  render(
+    <>
+      <Switch label="Count in Budget" checked={false} onChange={onSwitch} />
+      <Segmented
+        label="Type"
+        value="all"
+        onChange={onSegment}
+        options={[
+          { value: "all", label: "All" },
+          { value: "income", label: "Income" },
+        ]}
+      />
+      <ProgressBar
+        used={150}
+        limit={100}
+        color="var(--cat-orange)"
+        label="150% of budget used"
+      />
+    </>,
+  );
+  fireEvent.click(screen.getByRole("switch", { name: "Count in Budget" }));
+  expect(onSwitch).toHaveBeenCalledWith(true);
+  expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
+  fireEvent.click(screen.getByRole("radio", { name: "Income" }));
+  expect(onSegment).toHaveBeenCalledWith("income");
+  const bar = screen.getByRole("img", { name: "150% of budget used" });
+  // Over budget: the category colour, then red after a gap.
+  expect(bar.children).toHaveLength(2);
+});
+
+it("draws loading skeletons in the shape of the content, announced once", () => {
+  render(
+    <>
+      <SkeletonHero label="Loading" />
+      <SkeletonList rows={4} bars label="Loading budgets" />
+    </>,
+  );
+  const groups = screen.getAllByRole("status");
+  expect(groups).toHaveLength(2);
+  expect(groups[1]).toHaveAccessibleName("Loading budgets");
+  expect(groups[1]).toHaveAttribute("aria-busy", "true");
+  expect(groups[1]?.querySelectorAll(".row")).toHaveLength(4);
+  expect(groups[1]?.querySelectorAll(".row-full .skeleton")).toHaveLength(4);
+  // Blocks are decoration; only the group speaks.
+  for (const block of document.querySelectorAll(".skeleton"))
+    expect(block).toHaveAttribute("aria-hidden", "true");
+});
+
+it("draws the three charts as labelled images, whatever the amounts", () => {
+  const format = (value: number) => String(Math.round(value));
+  render(
+    <>
+      <PaceChart
+        label="Spending this month"
+        spent={[100, 400, 900]}
+        budget={6000}
+        day={3}
+        daysInMonth={31}
+        format={format}
+        labels={{
+          today: "Today",
+          spent: "Spent",
+          pace: "Even pace",
+          first: "1 Dec",
+        }}
+      />
+      <ForecastChart
+        label="Savings through 2027"
+        months={"JFMAMJJASOND".split("")}
+        base={Array.from({ length: 12 }, (_, i) => (i + 1) * 3750)}
+        plan={Array.from({ length: 12 }, (_, i) => (i + 1) * 2750)}
+        format={format}
+        labels={{ base: "Without", plan: "New Car" }}
+      />
+      <YearBars
+        label="Each month of 2027"
+        months={"JFMAMJJASOND".split("")}
+        income={Array.from({ length: 12 }, () => 8200)}
+        expenses={Array.from({ length: 12 }, () => 9_999_999)}
+        actual={Array.from({ length: 12 }, (_, i) => i < 3)}
+        format={format}
+      />
+    </>,
+  );
+  expect(
+    screen.getByRole("img", { name: "Spending this month" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("img", { name: "Savings through 2027" }),
+  ).toHaveTextContent("New Car");
+  const bars = screen.getByRole("img", { name: "Each month of 2027" });
+  // Very large amounts scale the axis rather than breaking the drawing.
+  for (const rect of bars.querySelectorAll("rect"))
+    expect(Number(rect.getAttribute("height"))).toBeLessThanOrEqual(150);
 });

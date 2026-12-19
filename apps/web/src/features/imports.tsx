@@ -1,7 +1,6 @@
-import { InboxOutlined } from "@ant-design/icons";
 import { create, fromJson, toJson } from "@bufbuild/protobuf";
 import { useEffect, useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -10,23 +9,32 @@ import {
   ImportResponseSchema,
 } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
 import { accountUrl, request, useRefresh, useSettings } from "../shared/api.ts";
+import { Field, FieldRow } from "../shared/forms.tsx";
+import { ErrorNotice } from "../shared/ui.tsx";
 import {
   Button,
+  ButtonLink,
   Card,
-  Flex,
-  Form,
-  Input,
+  List,
+  Page,
+  Row,
+  Section,
   Select,
-  Space,
-  Spin,
-  Steps,
-  Table,
-  Tag,
-  Typography,
-  Upload,
-} from "../shared/design-system.tsx";
-import { Field } from "../shared/forms.tsx";
-import { ErrorNotice, PageTitle, Preference } from "../shared/ui.tsx";
+  SkeletonList,
+} from "../ui/components.tsx";
+import { Icon } from "../ui/icons.tsx";
+import { useToast } from "../ui/overlays.tsx";
+
+const columns = [
+  "date",
+  "amount",
+  "type",
+  "category",
+  "counterparty",
+  "note",
+  "externalId",
+];
+
 export function Imports() {
   const { t } = useTranslation();
   const settings = useSettings().data;
@@ -37,6 +45,7 @@ export function Imports() {
   const [previewInput, setPreviewInput] = useState("");
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
+  const toast = useToast();
   const form = useForm({
     defaultValues: {
       source: "",
@@ -115,6 +124,8 @@ export function Imports() {
   }
   async function inspect() {
     if (!file) return;
+    // The first look at a file reuses what worked last time for this source.
+    if (!preview) recallSource(form.getValues().source);
     setBusy(true);
     try {
       const response = fromJson(
@@ -123,22 +134,15 @@ export function Imports() {
       );
       setPreview(response);
       setPreviewInput(JSON.stringify(toImportJson()));
-      if (!Object.keys(mapping).length)
-        setMapping(
-          Object.fromEntries(
-            [
-              "date",
-              "amount",
-              "type",
-              "category",
-              "counterparty",
-              "note",
-              "externalId",
-            ]
-              .filter((key) => response.headers.includes(key))
-              .map((key) => [key, key]),
-          ),
-        );
+      setMapping((old) =>
+        Object.keys(old).length
+          ? old
+          : Object.fromEntries(
+              columns
+                .filter((key) => response.headers.includes(key))
+                .map((key) => [key, key]),
+            ),
+      );
       setError(undefined);
     } catch (e) {
       setError(e);
@@ -176,6 +180,7 @@ export function Imports() {
       );
       refresh();
       rememberSource();
+      toast.show(t("importDone"));
       setError(undefined);
     } catch (e) {
       setError(e);
@@ -184,166 +189,123 @@ export function Imports() {
     }
   }
   const detect = form.handleSubmit(() => inspect());
+  const ready = preview
+    ? preview.rows.filter((r) => !r.errors.length && !r.duplicate)
+    : [];
+  const problems = preview ? preview.rows.filter((r) => r.errors.length) : [];
+  const stale = preview
+    ? previewInput !== JSON.stringify(toImportJson())
+    : false;
   return (
-    <>
-      <PageTitle title={t("imports")} subtitle={t("importsDescription")} />
-      <Steps
-        className="finance-import-steps"
-        size="small"
-        responsive={false}
-        labelPlacement="vertical"
-        current={
-          preview?.status === "confirmed"
-            ? 3
-            : preview?.rows.length
-              ? 2
-              : preview
-                ? 1
-                : 0
-        }
-        items={["upload", "mapColumns", "preview", "confirm"].map((key) => ({
-          title: t(key),
-        }))}
-      />
-      <Card className="finance-page-form-card">
-        <Form.Item className="finance-import-upload" extra={t("uploadHelp")}>
-          <div id="import-file-upload">
-            <Upload.Dragger
-              accept=".csv,text/csv"
-              maxCount={1}
-              beforeUpload={(selected) => {
-                void readFile(selected);
-                return false;
-              }}
-              fileList={
-                file
-                  ? [{ uid: file.name, name: file.name, status: "done" }]
-                  : []
+    <Page
+      id="page-imports"
+      back={{ to: "/settings", label: t("settings") }}
+      title={t("imports")}
+      subtitle={t("importsDescription")}
+    >
+      <Section footer={t("uploadHelp")}>
+        <label className="card drop-zone" id="import-file-upload">
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            className="visually-hidden"
+            onChange={(event) => {
+              void readFile(event.target.files?.[0]);
+              event.target.value = "";
+            }}
+          />
+          <span className="tile is-44 is-neutral" aria-hidden>
+            <Icon name={file ? "doc" : "upload"} size={24} />
+          </span>
+          <span className="row-main">
+            <span className="t-headline">
+              {file ? file.name : t("uploadCsv")}
+            </span>
+            <span className="t-subhead secondary">
+              {file ? t("chooseAnotherFile") : t("chooseFile")}
+            </span>
+          </span>
+          {busy ? <span className="spinner" aria-hidden /> : null}
+        </label>
+      </Section>
+      <form
+        className="page-stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void detect();
+        }}
+      >
+        <Section footer={t("importSourceHelp")}>
+          <List>
+            <Field
+              control={form.control}
+              name="source"
+              label="importSource"
+              id="source"
+              placeholder={t("importSourcePlaceholder")}
+              validate={(value) =>
+                Boolean(value.trim()) || t("importSourceRequired")
               }
-              onRemove={() => {
-                setFile(undefined);
-                setPreview(undefined);
-                setMapping({});
-              }}
-            >
-              <Spin spinning={busy}>
-                <Space direction="vertical" align="center" size="middle">
-                  <InboxOutlined aria-hidden style={{ fontSize: 32 }} />
-                  <Typography.Text strong>{t("uploadCsv")}</Typography.Text>
-                </Space>
-              </Spin>
-            </Upload.Dragger>
-          </div>
-        </Form.Item>
-        <Form
-          className="finance-page-form"
-          layout="vertical"
-          onFinish={() => {
-            void detect();
-          }}
+            />
+          </List>
+        </Section>
+        <List>
+          <Field
+            control={form.control}
+            name="dateFormat"
+            label="dateFormat"
+            options={["yyyy-MM-dd", "dd/MM/yyyy", "MM/dd/yyyy"].map(
+              (value) => ({
+                value,
+                label: value,
+              }),
+            )}
+          />
+          <Field
+            control={form.control}
+            name="decimalSeparator"
+            label="decimalSeparator"
+            options={[
+              { value: ".", label: t("decimalDot") },
+              { value: ",", label: t("decimalComma") },
+            ]}
+          />
+          <Field
+            control={form.control}
+            name="delimiter"
+            label="delimiter"
+            options={[
+              { value: "", label: t("automatic") },
+              { value: ",", label: t("comma") },
+              { value: ";", label: t("semicolon") },
+              { value: "\t", label: t("tab") },
+            ]}
+          />
+        </List>
+        <Button
+          id="import-detect"
+          type="submit"
+          variant={preview ? "gray" : "filled"}
+          size="large"
+          wide
+          disabled={!file}
+          loading={busy && !preview}
         >
-          <div className="finance-preference-card">
-            <Preference
-              label={`${t("importSource")} *`}
-              help={t("importSourceHelp")}
-            >
-              <Controller
-                control={form.control}
-                name="source"
-                rules={{ required: t("importSourceRequired") }}
-                render={({ field, fieldState }) => (
-                  <Form.Item
-                    className="finance-form-field finance-form-control"
-                    validateStatus={fieldState.error ? "error" : ""}
-                    help={fieldState.error?.message}
-                  >
-                    <Input
-                      {...field}
-                      id="source"
-                      aria-label={t("importSource")}
-                      placeholder={t("importSourcePlaceholder")}
-                      aria-invalid={Boolean(fieldState.error)}
-                      autoComplete="off"
-                      onBlur={() => {
-                        field.onBlur();
-                        recallSource(field.value);
-                      }}
-                    />
-                  </Form.Item>
-                )}
-              />
-            </Preference>
-            <Preference label={t("dateFormat")}>
-              <Field
-                control={form.control}
-                name="dateFormat"
-                label="dateFormat"
-                presentation="control"
-                options={["yyyy-MM-dd", "dd/MM/yyyy", "MM/dd/yyyy"].map(
-                  (value) => ({ value, label: value }),
-                )}
-              />
-            </Preference>
-            <Preference label={t("decimalSeparator")}>
-              <Field
-                control={form.control}
-                name="decimalSeparator"
-                label="decimalSeparator"
-                presentation="control"
-                options={[
-                  { value: ".", label: t("decimalDot") },
-                  { value: ",", label: t("decimalComma") },
-                ]}
-              />
-            </Preference>
-            <Preference label={t("delimiter")}>
-              <Field
-                control={form.control}
-                name="delimiter"
-                label="delimiter"
-                presentation="control"
-                options={[
-                  { value: "", label: t("automatic") },
-                  { value: ",", label: t("comma") },
-                  { value: ";", label: t("semicolon") },
-                  { value: "\t", label: t("tab") },
-                ]}
-              />
-            </Preference>
-          </div>
-          <div className="finance-settings-actions">
-            <Button
-              id="import-detect"
-              type="primary"
-              htmlType="submit"
-              disabled={!file}
-              loading={busy}
-            >
-              {t("detectColumns")}
-            </Button>
-          </div>
-        </Form>
-      </Card>
+          {t("detectColumns")}
+        </Button>
+      </form>
       {error ? <ErrorNotice error={error} /> : null}
-      {preview && (
-        <Card className="finance-page-form-card" title={t("mapColumns")}>
-          <Typography.Paragraph>
-            {t("encoding")}: {preview.encoding}
-          </Typography.Paragraph>
-          <div className="finance-preference-card">
-            {[
-              "date",
-              "amount",
-              "type",
-              "category",
-              "counterparty",
-              "note",
-              "externalId",
-            ].map((key) => (
-              <Preference key={key} label={t(key)}>
+      {preview ? (
+        <Section
+          title={t("mapColumns")}
+          footer={`${t("importSignedHelp")} ${t("encoding")}: ${preview.encoding}.`}
+        >
+          <List>
+            {columns.map((key) => (
+              <FieldRow key={key} label={t(key)}>
                 <Select
                   id={`map-${key}`}
-                  aria-label={t(key)}
+                  label={t(key)}
                   value={mapping[key] ?? ""}
                   onChange={(value) =>
                     setMapping((old) => ({ ...old, [key]: value }))
@@ -356,94 +318,106 @@ export function Imports() {
                     })),
                   ]}
                 />
-              </Preference>
+              </FieldRow>
             ))}
-          </div>
-          <Typography.Paragraph>{t("importSignedHelp")}</Typography.Paragraph>
-          <div className="finance-settings-actions">
-            <Button
-              id="import-preview"
-              type="primary"
-              loading={busy}
-              disabled={busy || !mapping["date"] || !mapping["amount"]}
-              onClick={() => {
-                void inspect();
-              }}
-            >
-              {t("preview")}
-            </Button>
-          </div>
-        </Card>
-      )}
-      {preview && preview.rows.length > 0 && (
-        <Card className="finance-page-form-card" title={t("preview")}>
-          <Typography.Paragraph>
-            {t("importSummary", {
-              count: preview.rows.length,
-              duplicates: preview.duplicates,
-              imported: preview.imported,
-            })}
-          </Typography.Paragraph>
-          <Table
-            rowKey="rowNumber"
-            size="small"
-            scroll={{ x: 500, y: 350 }}
-            pagination={{ pageSize: 20, showSizeChanger: false }}
-            dataSource={preview.rows}
-            columns={[
-              { title: t("row"), dataIndex: "rowNumber", width: 70 },
-              {
-                title: t("counterparty"),
-                key: "counterparty",
-                render: (_, row) => row.transaction?.counterparty,
-              },
-              {
-                title: t("currency"),
-                key: "currency",
-                render: (_, row) => row.transaction?.amount?.currencyCode,
-              },
-              {
-                title: t("status"),
-                key: "status",
-                render: (_, row) => (
-                  <Flex wrap gap="small">
-                    {row.duplicate && <Tag>{t("duplicate")}</Tag>}
-                    {row.errors.length
-                      ? row.errors.map((code, index) => (
-                          <Tag color="error" key={index}>
-                            {t(`errors.${code}`, {
-                              defaultValue: t("errors.INVALID_INPUT"),
-                            })}
-                          </Tag>
-                        ))
-                      : !row.duplicate && (
-                          <Tag color="success">{t("ready")}</Tag>
-                        )}
-                  </Flex>
-                ),
-              },
-            ]}
-          />
-          <Flex gap="small" wrap>
-            <Button
-              id="import-download-errors"
-              href={accountUrl(`imports/${preview.id}/errors`)}
-            >
-              {t("downloadErrors")}
-            </Button>
+          </List>
+          <Button
+            id="import-preview"
+            variant={preview.rows.length && !stale ? "gray" : "filled"}
+            size="large"
+            wide
+            style={{ marginTop: 16 }}
+            loading={busy}
+            disabled={busy || !mapping["date"] || !mapping["amount"]}
+            onClick={() => void inspect()}
+          >
+            {t("preview")}
+          </Button>
+        </Section>
+      ) : null}
+      {busy && preview && !preview.rows.length ? (
+        <SkeletonList rows={4} tiles={false} />
+      ) : null}
+      {preview && preview.rows.length > 0 ? (
+        <Section
+          title={t("preview")}
+          footer={t("importSummary", {
+            count: preview.rows.length,
+            duplicates: preview.duplicates,
+            imported: preview.imported,
+          })}
+        >
+          <Card>
+            <div className="figure-grid">
+              <div className="figure">
+                <span className="t-subhead secondary">{t("ready")}</span>
+                <span className="money t-title2">{ready.length}</span>
+              </div>
+              <div className="figure">
+                <span className="t-subhead secondary">{t("duplicate")}</span>
+                <span className="money t-title2">{preview.duplicates}</span>
+              </div>
+              <div className="figure">
+                <span className="t-subhead secondary">{t("problems")}</span>
+                <span
+                  className={`money t-title2 ${problems.length ? "is-alert" : ""}`}
+                >
+                  {problems.length}
+                </span>
+              </div>
+            </div>
+          </Card>
+          <List>
+            {preview.rows.slice(0, 50).map((row) => (
+              <Row
+                key={row.rowNumber}
+                id={`import-row-${row.rowNumber}`}
+                title={
+                  row.transaction?.counterparty ||
+                  t("rowNumber", { number: row.rowNumber })
+                }
+                subtitle={
+                  row.errors.length
+                    ? row.errors
+                        .map((code) =>
+                          t(`errors.${code}`, {
+                            defaultValue: t("errors.INVALID_INPUT"),
+                          }),
+                        )
+                        .join(" ")
+                    : row.duplicate
+                      ? t("duplicate")
+                      : t("ready")
+                }
+                trailing={
+                  row.errors.length ? (
+                    <span className="is-alert">
+                      <Icon name="warning" size={20} />
+                    </span>
+                  ) : null
+                }
+              />
+            ))}
+          </List>
+          {preview.rows.length > 50 ? (
+            <p className="t-footnote secondary">
+              {t("moreRows", { count: preview.rows.length - 50 })}
+            </p>
+          ) : null}
+          <div className="page-stack" style={{ gap: 10, marginTop: 16 }}>
             <Button
               id="import-confirm"
-              type="primary"
+              variant="filled"
+              size="large"
+              wide
               loading={busy}
               disabled={
                 busy ||
                 preview.status === "confirmed" ||
-                previewInput !== JSON.stringify(toImportJson()) ||
-                preview.rows.some((r) => r.errors.length > 0)
+                stale ||
+                problems.length > 0
               }
-              onClick={() => {
-                void confirm();
-              }}
+              onClick={() => void confirm()}
             >
               {t(
                 preview.status === "confirmed"
@@ -451,9 +425,19 @@ export function Imports() {
                   : "confirmImport",
               )}
             </Button>
-          </Flex>
-        </Card>
-      )}
-    </>
+            {problems.length ? (
+              <ButtonLink
+                id="import-download-errors"
+                variant="plain"
+                wide
+                href={accountUrl(`imports/${preview.id}/errors`)}
+              >
+                {t("downloadErrors")}
+              </ButtonLink>
+            ) : null}
+          </div>
+        </Section>
+      ) : null}
+    </Page>
   );
 }

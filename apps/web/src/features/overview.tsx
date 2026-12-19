@@ -1,305 +1,434 @@
-import {
-  ArrowDownOutlined,
-  ArrowRightOutlined,
-  ArrowUpOutlined,
-} from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
 
-import {
-  ReportResponseSchema,
-  type Transaction,
-} from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
+import { ReportResponseSchema } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
 import {
   categoryName,
   getMessage,
+  useRefresh,
   useResources,
   useSettings,
 } from "../shared/api.ts";
-import { categoryAppearance } from "../shared/category-icons.tsx";
-import { Button } from "../shared/design-system.tsx";
-import { budgetShare, useMoney } from "../shared/money.tsx";
+import { CategoryTile } from "../shared/category-icons.tsx";
+import { HeroAmount, toMajor, useCompact, useMoney } from "../shared/money.tsx";
+import { currentPeriod, periodKey, usePeriod } from "../shared/period.tsx";
+import { ErrorNotice } from "../shared/ui.tsx";
+import { PaceChart } from "../ui/charts.tsx";
 import {
-  currentPeriod,
-  periodKey,
-  periodLabel,
-  PeriodPicker,
-  usePeriod,
-} from "../shared/period.tsx";
-import {
-  Amount,
+  Button,
+  ButtonLink,
+  Card,
   EmptyState,
-  ErrorNotice,
-  Loading,
-  MonthBars,
-  PageTitle,
-  Ring,
-} from "../shared/ui.tsx";
+  List,
+  Page,
+  Section,
+  SkeletonHero,
+  SkeletonList,
+} from "../ui/components.tsx";
+import { useToast } from "../ui/overlays.tsx";
 import { InviteBanner } from "./accounts.tsx";
-import { EntryDrawer } from "./entry-drawer.tsx";
-import { TransactionFeed } from "./transaction-feed.tsx";
+import { moveBudget } from "./budget-actions.ts";
+import { BudgetRow } from "./budgets.tsx";
+import { AccountButton, PeriodTitle, useEntry } from "./shell.tsx";
+import { TransactionRow } from "./transaction-feed.tsx";
 
+/**
+ * The month at a glance: what is left to spend and whether spending is on
+ * pace, what needs attention, budgets and the latest transactions.
+ */
 export function Overview() {
   const { t, i18n } = useTranslation();
   const settings = useSettings().data;
   const currency = settings?.defaultCurrency ?? "EUR";
   const money = useMoney(currency);
-  const [period, setPeriod] = usePeriod(currentPeriod(settings?.timezone));
-  const [editing, setEditing] = useState<Transaction>();
+  const compact = useCompact(currency);
+  const { openTransaction } = useEntry();
+  const now = currentPeriod(settings?.timezone);
+  const [stored, setPeriod] = usePeriod(now);
+  // Summary is about one month; a year link opens its current or first month.
+  const period = stored.month
+    ? stored
+    : {
+        year: stored.year || now.year,
+        month: !stored.year || stored.year === now.year ? now.month : 1,
+      };
+  const month = periodKey(period);
   const categories = useResources("categories").data?.categories ?? [];
-  const report = useQuery({
-    queryKey: ["report", "dashboard", period.year, period.month, currency],
+  const query = (kind: string) => ({
+    queryKey: ["report", kind, period.year, period.month, "", currency],
     queryFn: () =>
       getMessage(
-        `reports/dashboard?year=${period.year}&month=${period.month}&currencyCode=${currency}`,
+        `reports/${kind}?year=${period.year}&month=${period.month}&currencyCode=${currency}`,
         ReportResponseSchema,
       ),
   });
-  const byCategory = useQuery({
-    queryKey: ["report", "categories", period.year, period.month, "", currency],
-    queryFn: () =>
-      getMessage(
-        `reports/categories?year=${period.year}&month=${period.month}&currencyCode=${currency}`,
-        ReportResponseSchema,
-      ),
-  });
-  const totals = report.data?.totals;
-  const net = totals?.netSavings ?? 0n;
-  const spent =
-    totals?.budget !== undefined && totals.variance !== undefined
-      ? totals.budget - totals.variance
-      : 0n;
-  const share = budgetShare(spent, totals?.budget);
-  const label = periodLabel(period, i18n.language);
-  const now = periodKey({
-    ...currentPeriod(settings?.timezone),
-    month: currentPeriod(settings?.timezone).month || 12,
-  });
-  const monthly = Array.from({ length: 12 }, (_, index) => {
-    const key = `${period.year}-${String(index + 1).padStart(2, "0")}`;
-    const row = report.data?.rows.find((candidate) => candidate.key === key);
-    return key > now ? undefined : (row?.netSavings ?? 0n);
-  });
-  const rate = totals?.savingsRate
-    ? new Intl.NumberFormat(i18n.language, {
-        style: "percent",
-        maximumFractionDigits: 0,
-      }).format(Number(totals.savingsRate) / 10000)
-    : undefined;
-  const top = (byCategory.data?.rows ?? [])
-    .filter((row) => row.expenses > 0n)
-    .sort((a, b) => (a.expenses > b.expenses ? -1 : 1))
-    .slice(0, 8);
-  const largest = top[0]?.expenses ?? 1n;
-  const newTransaction = () =>
-    window.dispatchEvent(new Event("finance:create-transaction"));
-  const budgetLink = `/budgets?period=${periodKey(period.month ? period : { ...period, month: currentPeriod(settings?.timezone).month })}`;
+  // One call each: the month's days for the pace, its categories for
+  // budgets, and the dashboard for recent transactions.
+  const daily = useQuery(query("daily"));
+  const byCategory = useQuery(query("categories"));
+  const dashboard = useQuery(query("dashboard"));
+  const totals = daily.data?.totals;
+  const budget = totals?.budget ?? 0n;
+  const spent = totals?.budgetedExpenses ?? 0n;
+  const left = budget - spent;
+  const days = daily.data?.rows.length ?? 30;
+  const isCurrent = period.year === now.year && period.month === now.month;
+  const isPast = month < periodKey(now);
+  const today = isCurrent
+    ? Number(
+        new Intl.DateTimeFormat("en-CA", {
+          timeZone: settings?.timezone ?? "UTC",
+          day: "2-digit",
+        }).format(new Date()),
+      )
+    : isPast
+      ? days
+      : 0;
+  const daysLeft = isCurrent ? days - today + 1 : 0;
+  const cumulative = (daily.data?.rows ?? [])
+    .slice(0, today)
+    .reduce<
+      number[]
+    >((sums, row) => [...sums, (sums.at(-1) ?? 0) + toMajor(row.budgetedExpenses, currency)], []);
+  const rows = (byCategory.data?.rows ?? [])
+    .map((row) => ({
+      row,
+      category: categories.find((c) => c.id === row.key),
+    }))
+    .filter(
+      ({ row, category }) =>
+        category && !category.archived && (row.budget ?? 0n) > 0n,
+    );
+  const over = rows
+    .filter(({ row }) => (row.variance ?? 0n) < 0n)
+    .sort((a, b) => ((a.row.variance ?? 0n) < (b.row.variance ?? 0n) ? -1 : 1));
+  const recent = (dashboard.data?.recentTransactions ?? []).slice(0, 5);
+  const heroLoading = daily.isPending;
   return (
-    <div className="finance-overview">
-      <PageTitle
-        title={t("dashboard")}
-        controls={
-          <PeriodPicker
-            id="overview-period"
-            period={period}
-            onChange={setPeriod}
-            {...(settings?.timezone ? { timezone: settings.timezone } : {})}
-          />
-        }
-      />
+    <Page
+      id="page-overview"
+      title={t("summary")}
+      titleControl={
+        <PeriodTitle
+          id="overview-period"
+          title={t("summary")}
+          period={period}
+          onChange={setPeriod}
+          current={now}
+        />
+      }
+      toolbar={<AccountButton />}
+    >
       <InviteBanner />
-      {report.isPending ? (
-        <Loading />
-      ) : report.error ? (
-        <ErrorNotice error={report.error} />
-      ) : (
-        <div className="dashboard-grid">
-          <section
-            className="finance-surface finance-hero"
-            id="overview-savings"
-          >
-            <div className="finance-hero-head">
-              <div>
-                <span className="finance-hero-label">
-                  {net < 0n
-                    ? t(
-                        period.month
-                          ? "overspentThisMonth"
-                          : "overspentThisYear",
-                      )
-                    : t(period.month ? "savedThisMonth" : "savedThisYear")}
-                </span>
-                <Amount
-                  className={`finance-hero-value ${net < 0n ? "is-negative" : ""}`}
-                  value={net < 0n ? -net : net}
-                  currency={currency}
-                />
-              </div>
-              {rate && net > 0n && (
-                <span className="finance-pill is-positive">
-                  {t("shareOfIncome", { rate })}
-                </span>
-              )}
-            </div>
-            <MonthBars
-              values={monthly}
-              selected={period.month}
-              locale={i18n.language}
-              label={t("savingsByMonth", { year: period.year })}
+      {daily.error ? (
+        <ErrorNotice error={daily.error} onRetry={() => void daily.refetch()} />
+      ) : heroLoading ? (
+        <SkeletonHero label={t("loading")} />
+      ) : budget > 0n ? (
+        <Card id="overview-hero">
+          <p className="t-headline">
+            {left < 0n ? t("overBudget") : t("leftToSpend")}
+          </p>
+          <div className={left < 0n ? "is-alert" : ""} style={{ marginTop: 4 }}>
+            <HeroAmount
+              id="overview-left"
+              value={left < 0n ? -left : left}
+              currency={currency}
             />
-          </section>
-          <div className="finance-overview-stats">
-            <section
-              className="finance-stat-card finance-tile"
-              id="overview-income"
-            >
-              <span className="finance-tile-label">
-                <span className="finance-tile-icon is-income">
-                  <ArrowUpOutlined aria-hidden />
-                </span>
-                {t("income")}
-              </span>
-              <Amount
-                className="finance-tile-value"
-                value={totals?.income ?? 0n}
-                currency={currency}
-              />
-              <span className="finance-tile-caption">{label}</span>
-            </section>
-            <section
-              className="finance-stat-card finance-tile"
-              id="overview-expenses"
-            >
-              <span className="finance-tile-label">
-                <span className="finance-tile-icon is-expense">
-                  <ArrowDownOutlined aria-hidden />
-                </span>
-                {t("spent")}
-              </span>
-              <Amount
-                className="finance-tile-value"
-                value={totals?.expenses ?? 0n}
-                currency={currency}
-              />
-              <span className="finance-tile-caption">{label}</span>
-            </section>
-            <section
-              className="finance-stat-card finance-budget-card"
-              id="overview-budget"
-            >
-              {totals?.budget ? (
-                <Ring
-                  percent={share}
-                  label={t("budgetUsed", { percent: Math.round(share) })}
-                />
-              ) : null}
-              <div className="finance-budget-card-text">
-                <span className="finance-tile-label">{t("budget")}</span>
-                <strong className="finance-budget-card-value">
-                  {!totals?.budget
-                    ? t("noBudget")
-                    : (totals.variance ?? 0n) < 0n
-                      ? t("moneyOver", {
-                          amount: money(-(totals.variance ?? 0n)),
-                        })
-                      : t("moneyLeft", {
-                          amount: money(totals.variance ?? 0n),
-                        })}
-                </strong>
-                {totals?.budget ? (
-                  <span className="finance-tile-caption">
-                    {t("ofAmount", { amount: money(totals.budget) })}
-                  </span>
-                ) : null}
-                <Link
-                  id="overview-budgets-link"
-                  className="finance-text-link"
-                  to={budgetLink}
-                >
-                  {t("seeBudgets")}
-                </Link>
-              </div>
-            </section>
           </div>
-          <section
-            className="finance-surface finance-where"
-            id="overview-categories"
-          >
-            <div className="finance-surface-head">
-              <h2 className="finance-surface-title">{t("whereItWent")}</h2>
-              <Link
-                className="finance-text-link"
-                to={`/category-report?period=${periodKey(period)}`}
-              >
-                {t("allCategories")}
-              </Link>
-            </div>
-            {top.length ? (
-              <ul className="finance-where-list">
-                {top.map((row) => {
-                  const category = categories.find((c) => c.id === row.key);
-                  return (
-                    <li key={row.key}>
-                      <span className="finance-where-name">
-                        {categoryName(category, t)}
-                      </span>
-                      <span className="finance-where-track" aria-hidden>
-                        <span
-                          style={{
-                            width: `${Math.max(2, Number((row.expenses * 100n) / largest))}%`,
-                            background: categoryAppearance(category).color,
-                          }}
-                        />
-                      </span>
-                      <span className="finance-where-amount">
-                        {money(row.expenses)}
-                      </span>
-                    </li>
-                  );
+          <p className="t-subhead secondary" id="overview-pace-note">
+            {left > 0n && daysLeft > 0
+              ? t("perDayLeft", {
+                  amount: money(left / BigInt(daysLeft)),
+                  count: daysLeft,
+                })
+              : t("spentOfBudget", {
+                  spent: money(spent),
+                  budget: money(budget),
                 })}
-              </ul>
-            ) : (
-              <p className="finance-surface-caption">{t("noSpendingYet")}</p>
-            )}
-          </section>
-          <section className="finance-surface finance-recent">
-            <div className="finance-surface-head">
-              <h2 className="finance-surface-title">{t("recent")}</h2>
-              <Link
-                id="dashboard-view-all-transactions"
-                className="finance-text-link"
-                to="/transactions"
-              >
-                {t("seeAll")} <ArrowRightOutlined aria-hidden />
-              </Link>
-            </div>
-            <TransactionFeed
-              rows={report.data.recentTransactions}
-              loading={false}
-              onOpen={setEditing}
-              empty={
-                <EmptyState
-                  title={t("noTransactions")}
-                  description={t("noTransactionsHelp")}
-                  action={
-                    <Button type="primary" onClick={newTransaction}>
-                      {t("newTransaction")}
-                    </Button>
-                  }
-                />
-              }
+          </p>
+          {today > 0 ? (
+            <PaceChart
+              label={t("paceChartLabel", {
+                spent: money(spent),
+                budget: money(budget),
+              })}
+              spent={cumulative}
+              budget={toMajor(budget, currency)}
+              day={today}
+              daysInMonth={days}
+              format={compact}
+              labels={{
+                today: t(isCurrent ? "today" : "endOfMonth"),
+                spent: t("spent"),
+                pace: t("evenPace"),
+                first: new Intl.DateTimeFormat(i18n.language, {
+                  day: "numeric",
+                  month: "short",
+                  timeZone: "UTC",
+                }).format(new Date(`${month}-01T12:00:00Z`)),
+              }}
             />
-          </section>
-        </div>
+          ) : null}
+          <div className="chart-footer t-footnote secondary">
+            <span id="overview-spent">
+              {t("spentAmount", { amount: money(spent) })}
+            </span>
+            <span id="overview-budget">
+              {t("budgetAmount", { amount: money(budget) })}
+            </span>
+          </div>
+        </Card>
+      ) : (
+        <Card id="overview-hero">
+          <p className="t-headline">{t("spentThisMonth")}</p>
+          <HeroAmount
+            id="overview-left"
+            value={totals?.expenses ?? 0n}
+            currency={currency}
+          />
+          <EmptyState
+            symbol="budgets"
+            title={t("noBudgets")}
+            description={t("summaryNoBudgetsHelp")}
+          >
+            <ButtonLink variant="tinted" to={`/budgets?period=${month}`}>
+              {t("setBudgets")}
+            </ButtonLink>
+          </EmptyState>
+        </Card>
       )}
-      <EntryDrawer
-        draft={
-          editing ? { resource: "transactions", entity: editing } : undefined
+      {over.length > 0 ? (
+        <NeedsAttention
+          over={over}
+          rows={rows}
+          month={month}
+          currency={currency}
+          movable={isCurrent || !isPast}
+        />
+      ) : null}
+      <Section
+        title={t("budgets")}
+        trailing={
+          rows.length ? (
+            <ButtonLink
+              variant="plain"
+              size="small"
+              to={`/budgets?period=${month}`}
+              id="overview-budgets-link"
+            >
+              {t("showAll")}
+            </ButtonLink>
+          ) : null
         }
-        onClose={() => setEditing(undefined)}
-      />
-    </div>
+      >
+        {byCategory.isPending ? (
+          <SkeletonList rows={3} bars label={t("loading")} />
+        ) : byCategory.error ? (
+          <ErrorNotice
+            error={byCategory.error}
+            onRetry={() => void byCategory.refetch()}
+          />
+        ) : rows.length ? (
+          <List tiles id="overview-budgets">
+            {[...rows]
+              // Closest to their limit first: that is where attention goes.
+              .sort((a, b) =>
+                Number(
+                  (b.row.budgetedExpenses * 1000n) / (b.row.budget ?? 1n) -
+                    (a.row.budgetedExpenses * 1000n) / (a.row.budget ?? 1n),
+                ),
+              )
+              .slice(0, 3)
+              .map(({ row, category }) => (
+                <BudgetRow key={row.key} row={row} category={category} />
+              ))}
+          </List>
+        ) : (
+          <Card>
+            <p className="t-subhead secondary">{t("summaryNoBudgetsHelp")}</p>
+          </Card>
+        )}
+      </Section>
+      <Section
+        title={t("recent")}
+        trailing={
+          recent.length ? (
+            <ButtonLink
+              variant="plain"
+              size="small"
+              to="/transactions"
+              id="overview-transactions-link"
+            >
+              {t("showAll")}
+            </ButtonLink>
+          ) : null
+        }
+      >
+        {dashboard.isPending ? (
+          <SkeletonList rows={4} label={t("loading")} />
+        ) : dashboard.error ? (
+          <ErrorNotice
+            error={dashboard.error}
+            onRetry={() => void dashboard.refetch()}
+          />
+        ) : recent.length ? (
+          <List tiles id="overview-recent">
+            {recent.map((row) => (
+              <TransactionRow
+                key={row.id}
+                transaction={row}
+                onOpen={(item) => openTransaction(item)}
+                detail={new Intl.DateTimeFormat(i18n.language, {
+                  day: "numeric",
+                  month: "short",
+                  timeZone: "UTC",
+                }).format(
+                  new Date(
+                    Date.UTC(
+                      row.date?.year ?? 1970,
+                      (row.date?.month ?? 1) - 1,
+                      row.date?.day ?? 1,
+                    ),
+                  ),
+                )}
+              />
+            ))}
+          </List>
+        ) : (
+          <Card>
+            <EmptyState
+              symbol="transactions"
+              title={t("noTransactions")}
+              description={t("noTransactionsHelp")}
+            >
+              <Button
+                variant="filled"
+                icon="plus"
+                onClick={() => openTransaction()}
+              >
+                {t("addTransaction")}
+              </Button>
+            </EmptyState>
+          </Card>
+        )}
+      </Section>
+    </Page>
+  );
+}
+
+type Pair = {
+  row: { key: string; variance?: bigint | undefined };
+  category: Parameters<typeof categoryName>[0];
+};
+
+/**
+ * Categories over their budget. For the worst one, offers to cover it from
+ * a category with room left, for this month only.
+ */
+function NeedsAttention({
+  over,
+  rows,
+  month,
+  currency,
+  movable,
+}: {
+  over: Pair[];
+  rows: Pair[];
+  month: string;
+  currency: string;
+  movable: boolean;
+}) {
+  const { t } = useTranslation();
+  const money = useMoney(currency);
+  const toast = useToast();
+  const refresh = useRefresh("budgets");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const worst = over[0];
+  if (!worst) return null;
+  const amount = -(worst.row.variance ?? 0n);
+  const room = rows
+    .filter(
+      ({ row }) => (row.variance ?? 0n) >= amount && row.key !== worst.row.key,
+    )
+    .sort((a, b) =>
+      (a.row.variance ?? 0n) > (b.row.variance ?? 0n) ? -1 : 1,
+    )[0];
+  const cover = async () => {
+    if (!room) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await moveBudget({
+        from: room.row.key,
+        to: worst.row.key,
+        amount,
+        month,
+        currency,
+      });
+      refresh();
+      toast.show(
+        t("budgetMoved", {
+          amount: money(amount),
+          from: categoryName(room.category, t),
+          to: categoryName(worst.category, t),
+        }),
+      );
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section title={t("needsAttention")} id="overview-attention">
+      <div className="card attention">
+        {error ? <ErrorNotice error={error} /> : null}
+        <div className="attention-head">
+          <CategoryTile category={worst.category} size={44} />
+          <div className="row-main">
+            <p className="t-headline">{categoryName(worst.category, t)}</p>
+            <p className="t-subhead is-alert" style={{ fontWeight: 600 }}>
+              {t("moneyOver", { amount: money(amount) })}
+            </p>
+          </div>
+        </div>
+        {over.length > 1 ? (
+          <p className="t-subhead secondary">
+            {t("alsoOver", {
+              names: over
+                .slice(1, 4)
+                .map(({ category }) => categoryName(category, t))
+                .join(", "),
+              count: over.length - 1,
+            })}
+          </p>
+        ) : null}
+        {room && movable ? (
+          <>
+            <p className="t-subhead secondary">
+              {t("roomLeft", {
+                category: categoryName(room.category, t),
+                amount: money(room.row.variance ?? 0n),
+              })}
+            </p>
+            <Button
+              id="overview-move-budget"
+              variant="tinted"
+              wide
+              loading={busy}
+              onClick={() => void cover()}
+            >
+              {t("moveFrom", {
+                amount: money(amount),
+                category: categoryName(room.category, t),
+              })}
+            </Button>
+          </>
+        ) : null}
+      </div>
+    </Section>
   );
 }

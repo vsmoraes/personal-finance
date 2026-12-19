@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 
-import { Avatar, Button, Popover, Select } from "./design-system.tsx";
+import { Avatar, Button, Select } from "../ui/components.tsx";
+import { Icon } from "../ui/icons.tsx";
 
 export type AuthUser = { id: string; displayName: string; pictureUrl: string };
 
@@ -159,143 +160,103 @@ export function LoginPage() {
     document.documentElement.lang = i18n.language;
   }, [i18n.language]);
   return (
-    <main className="finance-login-layout">
-      <section className="finance-login-card finance-glass">
-        <div className="finance-login-language">
-          <Select
-            id="login-language-select"
-            aria-label={t("language")}
-            value={i18n.language}
-            options={[
-              { value: "en", label: "English" },
-              { value: "es", label: "Español" },
-              { value: "pt-BR", label: "Português (Brasil)" },
-            ]}
-            getPopupContainer={(trigger: HTMLElement) =>
-              trigger.parentElement ?? document.body
+    <main className="login">
+      <div className="login-language">
+        <Select
+          id="login-language-select"
+          label={t("language")}
+          value={i18n.language}
+          options={[
+            { value: "en", label: "English" },
+            { value: "es", label: "Español" },
+            { value: "pt-BR", label: "Português (Brasil)" },
+          ]}
+          onChange={(language) => {
+            try {
+              window.localStorage.setItem("finance-login-language", language);
+            } catch {
+              // A private browser session can disable local storage.
             }
-            onChange={(language) => {
-              try {
-                window.localStorage.setItem("finance-login-language", language);
-              } catch {
-                // A private browser session can disable local storage.
-              }
-              void i18n.changeLanguage(language);
-            }}
-          />
-        </div>
-        <div className="finance-login-mark" aria-hidden="true">
-          <i className="finance-brand-mark" />
-        </div>
-        <p className="finance-login-eyebrow">{t("appName")}</p>
-        <h1>{t("loginTitle")}</h1>
-        <p className="finance-login-copy">{t("loginDescription")}</p>
+            void i18n.changeLanguage(language);
+          }}
+        />
+      </div>
+      <section className="login-panel">
+        <span className="tile is-60 login-mark" aria-hidden>
+          <Icon name="summary" size={34} weight={2.2} />
+        </span>
+        <h1 className="t-large-title">{t("loginTitle")}</h1>
+        <p className="t-body secondary">{t("loginDescription")}</p>
         <div
           id="google-sign-in-button"
-          className="finance-login-google"
+          className="login-google"
           ref={mount}
           aria-busy={busy}
         />
-        {busy && <p role="status">{t("loginSigningIn")}</p>}
-        {error && (
-          <p className="finance-login-error" role="alert">
+        {busy ? (
+          <p role="status" className="t-subhead secondary">
+            {t("loginSigningIn")}
+          </p>
+        ) : null}
+        {error ? (
+          <p className="t-subhead is-alert" role="alert">
             {t(error)}
           </p>
-        )}
-        <p className="finance-login-note">{t("loginNote")}</p>
+        ) : null}
+        <p className="t-footnote secondary">{t("loginNote")}</p>
       </section>
     </main>
   );
 }
 
+/** Signs out and returns to the sign-in page. */
+export function useSignOut() {
+  const client = useQueryClient();
+  return async () => {
+    await authFetch("logout", { method: "POST" });
+    window.google?.accounts.id.disableAutoSelect();
+    client.clear();
+    window.location.assign("/login");
+  };
+}
+
 export function SignOutButton({ id = "sign-out-button" }: { id?: string }) {
   const { t } = useTranslation();
-  const client = useQueryClient();
+  const signOut = useSignOut();
   const [error, setError] = useState("");
   return (
     <>
       <Button
         id={id}
-        type="text"
+        variant="danger-plain"
         onClick={() => {
-          void (async () => {
-            try {
-              await authFetch("logout", { method: "POST" });
-              window.google?.accounts.id.disableAutoSelect();
-              client.clear();
-              await client.invalidateQueries();
-              window.location.assign("/login");
-            } catch {
-              setError("signOutError");
-            }
-          })();
+          signOut().catch(() => setError("signOutError"));
         }}
       >
         {t("signOut")}
       </Button>
-      {error && <span role="alert">{t(error)}</span>}
+      {error ? (
+        <span role="alert" className="is-alert">
+          {t(error)}
+        </span>
+      ) : null}
     </>
   );
 }
 
-/** The signed-in person's photo, or their initial. */
+/** The signed-in person's photo, or their initials. */
 export function UserAvatar({
   user,
-  size = 36,
+  size = 32,
 }: {
   user: AuthUser;
   size?: number;
 }) {
   return (
-    <Avatar src={user.pictureUrl || undefined} size={size}>
-      {user.displayName.charAt(0).toUpperCase()}
-    </Avatar>
-  );
-}
-
-export function UserPhoto({
-  user,
-  compact = false,
-}: {
-  user: AuthUser;
-  compact?: boolean;
-}) {
-  const { t } = useTranslation();
-  const avatar = (
-    <Avatar src={user.pictureUrl || undefined} size={36}>
-      {user.displayName.charAt(0).toUpperCase()}
-    </Avatar>
-  );
-  if (compact)
-    return (
-      <Popover
-        trigger="click"
-        placement="bottomRight"
-        arrow={false}
-        classNames={{ root: "finance-account-popover" }}
-        content={
-          <div id="account-actions" className="finance-user-menu-details">
-            <span title={user.displayName}>{user.displayName}</span>
-            <SignOutButton />
-          </div>
-        }
-      >
-        <Button
-          id="user-profile-button"
-          className="finance-user-menu"
-          type="text"
-          htmlType="button"
-          aria-label={t("accountMenu")}
-          title={user.displayName}
-        >
-          {avatar}
-        </Button>
-      </Popover>
-    );
-  return (
-    <div className="finance-user-profile" title={user.displayName}>
-      {avatar}
-      <span>{user.displayName}</span>
-    </div>
+    <Avatar
+      name={user.displayName}
+      size={size}
+      {...(user.pictureUrl ? { src: user.pictureUrl } : {})}
+    />
   );
 }

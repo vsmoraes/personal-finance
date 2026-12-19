@@ -205,7 +205,7 @@ export function registerPlanTools(server: McpServer, kit: Toolkit) {
     {
       title: "Get forecast",
       description:
-        "Month-by-month income, expenses and net savings for a year: actual figures for past months and a forecast for the rest, from budgets, recurring commitments and optionally a what-if plan.",
+        "Month-by-month income, expenses and net savings for a year: actual figures for past months and a forecast for the rest, from budgets, recurring commitments and optionally a what-if plan. Also says how every what-if plan would change the year's savings, and with a plan, the savings without it.",
       inputSchema: {
         year: looseNumber.describe("Calendar year. Defaults to this year."),
         plan: z
@@ -232,15 +232,40 @@ export function registerPlanTools(server: McpServer, kit: Toolkit) {
         );
         const months = yearRows(response, show);
         const totals = response.totals;
+        const plans = await finance.list("scenarios");
+        const signed = (minor: bigint) =>
+          `${minor < 0n ? "−" : "+"}${show(minor < 0n ? -minor : minor)}`;
+        const impacts = response.scenarioImpacts.map((impact) => ({
+          plan: plans.find((item) => item.id === impact.scenarioId)?.name ?? "",
+          netSavings: show(impact.netSavings),
+          change: signed(impact.difference),
+        }));
+        const without = response.baseline.length
+          ? response.baseline.reduce((sum, row) => sum + row.netSavings, 0n)
+          : undefined;
         return result(
           [
             `${year}${plan ? ` with plan ${plan.name}` : ""}: income ${show(totals?.income ?? 0n)}, expenses ${show(totals?.expenses ?? 0n)}, net savings ${show(totals?.netSavings ?? 0n)} (past months actual, the rest forecast).`,
+            ...(without !== undefined
+              ? [`Without the plan: net savings ${show(without)}.`]
+              : []),
+            ...(impacts.length
+              ? [
+                  `What-if plans: ${impacts.map((i) => `${i.plan} ${i.change} (savings ${i.netSavings})`).join("; ")}.`,
+                ]
+              : []),
             ...months.map(
               (m) =>
                 `${m.month} (${m.kind}): income ${m.income}, expenses ${m.expenses}, net ${m.net}`,
             ),
           ].join("\n"),
-          { year, plan: plan?.name ?? null, months },
+          {
+            year,
+            plan: plan?.name ?? null,
+            months,
+            withoutPlan: without === undefined ? null : show(without),
+            plans: impacts,
+          },
         );
       }),
   );

@@ -3,6 +3,12 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import * as p from "../../../../packages/contracts/src/finance/v1/finance_pb.js";
+import {
+  categoryPalette,
+  categorySymbols,
+  paletteColor,
+  paletteHex,
+} from "../../../../packages/domain/src/appearance.js";
 import { money, parseAmount } from "../../../../packages/domain/src/money.js";
 import {
   amountInput,
@@ -51,7 +57,18 @@ export function registerCategoryTools(server: McpServer, kit: Toolkit) {
           .describe(
             'Budget that applies every month unless a month has its own. "none" removes it.',
           ),
-        color: z.string().optional().describe("Hex colour such as #3959a8."),
+        color: z
+          .string()
+          .optional()
+          .describe(
+            `One of the app's category colours: ${categoryPalette.map((c) => c.name).join(", ")}.`,
+          ),
+        symbol: z
+          .string()
+          .optional()
+          .describe(
+            `Symbol shown on the category's tile: ${categorySymbols.join(", ")}.`,
+          ),
         archived: z
           .union([z.boolean(), z.string()])
           .optional()
@@ -87,10 +104,17 @@ export function registerCategoryTools(server: McpServer, kit: Toolkit) {
           return failure(
             'Say whether the new category is for "income" or "expense". Nothing was saved.',
           );
-        const color = (input.color ?? "").trim();
-        if (color && !/^#[0-9a-fA-F]{6}$/.test(color))
+        const colorText = (input.color ?? "").trim();
+        const named = colorText ? paletteColor(colorText) : undefined;
+        if (colorText && !named)
           throw new InputProblem(
-            `Use a six-digit hex colour such as #3959a8, not "${color}".`,
+            `Pick one of the category colours: ${categoryPalette.map((c) => c.name).join(", ")}. "${colorText}" is not one of them.`,
+          );
+        const color = named ? paletteHex(named) : "";
+        const symbol = (input.symbol ?? "").trim();
+        if (symbol && !(categorySymbols as readonly string[]).includes(symbol))
+          throw new InputProblem(
+            `Pick one of the symbols: ${categorySymbols.join(", ")}. "${symbol}" is not one of them.`,
           );
         const budgetText = String(input.default_monthly_budget ?? "").trim();
         const clearBudget = ["none", "no", "0", "remove", ""].includes(
@@ -98,8 +122,13 @@ export function registerCategoryTools(server: McpServer, kit: Toolkit) {
         );
         const category = create(p.CategorySchema, {
           ...(existing ?? {
-            color: "#3959a8",
-            icon: "TagOutlined",
+            // A new category takes the next colour in the palette, so
+            // categories added one after another stay easy to tell apart.
+            color: paletteHex(
+              categoryPalette[categories.length % categoryPalette.length]
+                ?.name ?? "gray",
+            ),
+            icon: "tag",
             budgetable: true,
             archived: false,
             position: categories.length,
@@ -114,6 +143,7 @@ export function registerCategoryTools(server: McpServer, kit: Toolkit) {
               }
             : {}),
           ...(color ? { color } : {}),
+          ...(symbol ? { icon: symbol } : {}),
         });
         const budgeted = booleanInput(input.budgeted);
         if (budgeted !== undefined) category.budgetable = budgeted;

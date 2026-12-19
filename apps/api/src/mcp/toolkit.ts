@@ -90,6 +90,8 @@ export const domainMessages: Record<string, string> = {
     "That category is not set up for budgets. Turn on budgets for it with save_category first.",
   BUDGET_EXISTS:
     "A budget for that category already starts in that month. Update it instead, or pick another month.",
+  BUDGET_TOO_SMALL:
+    "That would leave the category's budget below zero for the month. Move a smaller amount.",
   CATEGORY_IN_USE:
     "That category already has transactions, so it cannot switch between income and expense.",
   IMPORT_SOURCE_REQUIRED:

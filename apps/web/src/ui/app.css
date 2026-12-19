@@ -1,0 +1,173 @@
+/*
+ * Screen-specific pieces built from the design system's tokens. Anything
+ * reusable belongs in components.css; this file holds the few layouts that
+ * appear on one screen only.
+ */
+
+/* The month under a large title: secondary text that opens a menu. */
+.period-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  min-height: 32px;
+  margin-top: 2px;
+  padding: 0;
+  background: none;
+  color: var(--label-secondary);
+  font: 600 20px / 25px var(--font-text);
+}
+.period-button:hover {
+  color: var(--label);
+}
+
+/* The avatar button at the top right. */
+.account-button {
+  position: relative;
+  padding: 4px;
+}
+.account-button .avatar {
+  width: 36px;
+  height: 36px;
+}
+.account-button-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--background);
+  border-radius: 50%;
+  background: var(--label);
+  color: var(--background);
+}
+
+/* Amount trailing a row: what is left or over. */
+.row-trail {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Under the pace chart: spent on the left, the budget on the right. */
+.chart-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Needs Attention on Summary. */
+.attention {
+  display: grid;
+  gap: 12px;
+}
+.attention-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Chart legends: a swatch in the series' ink, then its name. */
+.legend-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+.legend-swatch.is-income {
+  background: var(--label-tertiary);
+}
+.legend-swatch.is-expense {
+  background: var(--label);
+}
+
+/* The filter button fills in when filters are on. */
+.icon-button.is-filter-on {
+  color: var(--action-text);
+}
+
+/* Choosing a file to import. */
+.drop-zone {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 76px;
+  cursor: pointer;
+}
+.drop-zone:focus-within {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}
+
+/* Connected Apps: the address and its Copy button. */
+.copy-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.copy-field input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 14px;
+}
+.steps {
+  margin: 14px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+
+/* Sign in. */
+.login {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--background);
+}
+.login-language {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+}
+.login-panel {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  max-width: 380px;
+  text-align: center;
+}
+.login-mark {
+  width: 76px;
+  height: 76px;
+  border-radius: 20px;
+  background: var(--action);
+  color: #ffffff;
+  margin-bottom: 8px;
+}
+.login-google {
+  min-height: 44px;
+  margin: 12px 0 4px;
+}
+
+/* A small plain icon button inside a row, such as Info. */
+.icon-button.is-plain {
+  background: none;
+  box-shadow: none;
+  color: var(--action-text);
+}
+.icon-button.is-small {
+  width: 32px;
+  height: 32px;
+}

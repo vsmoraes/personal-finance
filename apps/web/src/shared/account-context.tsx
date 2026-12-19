@@ -1,4 +1,3 @@
-import { HomeOutlined, UserOutlined } from "@ant-design/icons";
 import { createContext, useContext } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -45,22 +44,4 @@ export function useAccountName(account?: Account): string {
   const { current } = useAccounts();
   const shown = account ?? current;
   return shown.kind === "personal" ? t("personalAccount") : shown.name;
-}
-
-/** Which account is open: shown only to people who have more than one. */
-export function AccountBadge() {
-  const { t } = useTranslation();
-  const value = useContext(AccountContext);
-  if (!value || value.accounts.length < 2) return null;
-  const { current } = value;
-  return (
-    <span className="finance-account-badge" data-kind={current.kind}>
-      {current.kind === "household" ? (
-        <HomeOutlined aria-hidden />
-      ) : (
-        <UserOutlined aria-hidden />
-      )}
-      {current.kind === "personal" ? t("personalAccount") : current.name}
-    </span>
-  );
 }

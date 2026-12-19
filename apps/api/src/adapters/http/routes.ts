@@ -352,6 +352,11 @@ export function registerRoutes(
     );
     return {};
   });
+  app.post("/api/v1/transactions/bulk-delete", async (request) => ({
+    deleted: await finance(request).deleteTransactions(
+      decode(p.BulkDeleteRequestSchema, request.body),
+    ),
+  }));
   app.post("/api/v1/categorization-rules/preview", async (request) =>
     toJson(
       p.RulePreviewResponseSchema,
@@ -376,10 +381,21 @@ export function registerRoutes(
     );
     return {};
   });
+  app.post("/api/v1/budgets/move", async (request) =>
+    toJson(
+      p.FinanceResponseSchema,
+      create(p.FinanceResponseSchema, {
+        budgets: await finance(request).moveBudget(
+          decode(p.BudgetMoveRequestSchema, request.body),
+        ),
+      }),
+    ),
+  );
   for (const kind of [
     "dashboard",
     "monthly",
     "categories",
+    "daily",
     "forecast",
   ] as const)
     app.get(`/api/v1/reports/${kind}`, async (request) => {

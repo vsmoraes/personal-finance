@@ -2,6 +2,7 @@ import { create, fromJsonString, toJsonString } from "@bufbuild/protobuf";
 
 import type { FinanceStore, Repository } from "../../application/src/ports.js";
 import * as p from "../../contracts/src/finance/v1/finance_pb.js";
+import { builtinAppearance, paletteHex } from "../../domain/src/appearance.js";
 import { dateString } from "../../domain/src/finance.js";
 import { assert, DomainError } from "../../domain/src/money.js";
 import type { Params, Row, Sql, Value } from "./sql.js";
@@ -143,8 +144,8 @@ export function seedStatements(accountId: string, createdBy: string) {
       slug,
       builtin: true,
       type: position < 5 ? p.TransactionType.INCOME : p.TransactionType.EXPENSE,
-      color: position < 5 ? "#176B52" : "#3959A8",
-      icon: "●",
+      color: paletteHex(builtinAppearance[slug]?.color ?? "gray"),
+      icon: builtinAppearance[slug]?.icon ?? "tag",
       budgetable: true,
       position,
       version: 1,

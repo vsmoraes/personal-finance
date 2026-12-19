@@ -102,58 +102,45 @@ async function removeTransactions(request: APIRequestContext, search: string) {
 
 const isMobile = () => test.info().project.name === "mobile";
 
-/** The global "New transaction" action: top bar on desktop, tab bar on phones. */
+/** The one way to add: the green button beside the tab bar. */
 async function openNewTransaction(page: Page) {
-  await page
-    .locator(isMobile() ? "#mobile-new-transaction" : "#topbar-new-transaction")
-    .click();
+  await page.locator("#new-transaction-button").click();
+  await expect(
+    page.getByRole("dialog", { name: "New Transaction" }),
+  ).toBeVisible();
 }
 
 /**
- * Create and edit forms open in one sheet with visible actions. The sheet is
- * either opaque or frosted glass: translucent only with a real blur behind it.
+ * A sheet slides up with its actions in reach: Cancel at the top left and a
+ * green check mark at the top right, on an opaque surface.
  */
 async function expectSheet(page: Page) {
-  // Only the open sheet: a previous one may still be animating closed.
-  const surface = page.locator(".ant-drawer-open .finance-entry-sheet");
-  await expect(surface).toBeVisible();
-  const { background, blur } = await surface.evaluate((element) => {
-    const style = getComputedStyle(element);
-    return {
-      background: style.backgroundColor,
-      blur: style.backdropFilter,
-    };
-  });
-  if (/(?:\/|,)\s*0\.\d+\)/.test(background))
-    expect(blur).toMatch(/blur\((?:[2-9]\d|\d{3})px\)/);
-  await expect(
-    page.locator(".ant-drawer-open .finance-form-actions"),
-  ).toBeInViewport();
+  const sheet = page.locator(".sheet").last();
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator(".sheet-header")).toBeInViewport();
+  const background = await sheet.evaluate(
+    (element) => getComputedStyle(element).backgroundColor,
+  );
+  expect(background).not.toMatch(/rgba\(.*,\s*0(\.\d+)?\)/);
 }
 
-test("the account control opens a menu with the user's name and sign out", async ({
+async function choose(page: Page, id: string, label: string) {
+  await page.locator(`#${id}`).selectOption({ label });
+}
+
+test("the avatar opens a menu with the person's name, settings and sign out", async ({
   page,
 }) => {
   await page.goto("/");
-  if (isMobile()) {
-    // Phones: the avatar opens the More sheet, which holds the account.
-    await page.locator("#mobile-more-button").click();
-    await expect(page.locator(".finance-more-sheet")).toBeVisible();
-    await expect(page.locator("#mobile-sign-out-button")).toBeVisible();
-    await expect(page.locator(".finance-more-account")).toContainText(
-      "E2E Tester",
-    );
-    return;
-  }
   const profile = page.locator("#user-profile-button");
   const signOut = page.locator("#sign-out-button");
   await expect(profile).toBeVisible();
   await expect(signOut).toBeHidden();
   await profile.click();
+  const menu = page.getByRole("menu", { name: "Account menu" });
+  await expect(menu).toContainText("E2E Tester");
   await expect(signOut).toBeVisible();
-  await expect(page.locator(".finance-user-menu-details > span")).toHaveText(
-    "E2E Tester",
-  );
+  await expect(page.locator("#account-menu-settings")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(signOut).toBeHidden();
 });
@@ -163,469 +150,374 @@ test("the login language selector translates the page and persists", async ({
 }) => {
   await page.context().clearCookies();
   await page.goto("/login", { waitUntil: "domcontentloaded" });
-  await page.locator("#login-language-select").click();
-  await page
-    .locator('.finance-login-language .ant-select-item-option[title="Español"]')
-    .click();
+  await page.locator("#login-language-select").selectOption("es");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Tus finanzas, con claridad.",
+    "Finanzas personales",
   );
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Tus finanzas, con claridad.",
+    "Finanzas personales",
   );
 });
 
-test("transaction create, filter, edit and delete use stable IDs", async ({
+test("the tab bar reaches every screen, and Settings reaches the rest", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator("#page-overview")).toBeVisible();
+  for (const [tab, pageId] of [
+    ["transactions", "page-transactions"],
+    ["budgets", "page-budgets"],
+    ["plan", "page-reports"],
+    ["overview", "page-overview"],
+  ] as const) {
+    await page.locator(`#nav-link-${tab}`).click();
+    await expect(page.locator(`#${pageId}`)).toBeVisible();
+    await expect(page.locator(`#nav-link-${tab}`)).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  }
+  // The tab bar and the add button stay in view on every screen size.
+  await expect(page.locator(".tab-bar")).toBeInViewport();
+  await expect(page.locator("#new-transaction-button")).toBeInViewport();
+  await page.locator("#user-profile-button").click();
+  await page.locator("#account-menu-settings").click();
+  await expect(page.locator("#page-settings")).toBeVisible();
+  for (const [link, pageId] of [
+    ["categories", "page-categories"],
+    ["rules", "page-categorization-rules"],
+    ["recurring", "page-recurring-commitments"],
+    ["scenarios", "page-scenarios"],
+    ["imports", "page-imports"],
+    ["household", "page-accounts"],
+    ["connections", "page-connections"],
+  ] as const) {
+    await page.locator(`#settings-link-${link}`).click();
+    await expect(page.locator(`#${pageId}`)).toBeVisible();
+    await page.getByRole("link", { name: "Settings" }).first().click();
+    await expect(page.locator("#page-settings")).toBeVisible();
+  }
+  // Old addresses still land somewhere sensible.
+  await page.goto("/reports");
+  await expect(page).toHaveURL(/\/plan/);
+});
+
+test("adds, filters, edits and deletes a transaction", async ({
   page,
   request,
 }) => {
-  const note = `e2e-${crypto.randomUUID()}`;
+  const counterparty = `e2e-${crypto.randomUUID()}`;
   await page.goto("/transactions");
-  await expect(page.locator("#page-transactions")).toBeVisible();
   await openNewTransaction(page);
   await expectSheet(page);
-  await page.locator("#amount").fill("12.34");
-  await page.locator("#note").fill(note);
+  await page.locator("#amount").fill("12,34");
+  await page.locator("#transaction-category-chip-groceries").click();
+  await page.locator("#counterparty").fill(counterparty);
   await page.locator("#transaction-form-create").click();
-  const created = fromJsonString(
-    FinanceResponseSchema,
-    await (await request.get(`/api/v1/transactions?search=${note}`)).text(),
-  ).transactions[0];
-  expect(created?.amount?.minorUnits).toBe(1234n);
-  await page.locator("#transaction-filter-search").fill(note);
-  const row = page.locator(`#transaction-row-${created?.id}`);
-  await expect(row.locator(".finance-category-badge")).toBeVisible();
+  await expect(page.getByText("Transaction added")).toBeVisible();
+  await page.locator("#transaction-filter-search").fill(counterparty);
+  await expect(page).toHaveURL(new RegExp(`search=${counterparty}`));
+  const row = page.locator('[id^="transaction-row-"]', {
+    hasText: counterparty,
+  });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("12.34");
   await row.click();
-  await expectSheet(page);
-  await page.locator("#amount").fill("13.45");
+  await expect(
+    page.getByRole("dialog", { name: "Edit Transaction" }),
+  ).toBeVisible();
+  await page.locator("#amount").fill("20");
   await page.locator("#transaction-form-save").click();
-  await expect(row).toContainText("€13.45");
+  await expect(row).toContainText("20.00");
   await row.click();
   await page.locator("#transaction-delete-button").click();
   await page.locator("#transaction-delete-confirm").click();
-  await expect(row).toHaveCount(0);
+  await expect(page.getByText("No Matching Transactions")).toBeVisible();
+  await removeTransactions(request, counterparty);
 });
 
-test("transaction filters live in the URL and the list loads more on demand", async ({
+test("filters live in the URL and the list loads more on demand", async ({
   page,
   request,
 }) => {
-  const prefix = `paging-${crypto.randomUUID()}`;
-  for (let index = 0; index < 55; index++)
-    expect(
-      (
-        await request.post("/api/v1/transactions", {
-          headers: { "idempotency-key": crypto.randomUUID() },
-          data: {
-            date: { year: 2026, month: 1, day: (index % 28) + 1 },
-            type: "TRANSACTION_TYPE_EXPENSE",
-            categoryId: "groceries",
-            amount: { minorUnits: "100", currencyCode: "EUR" },
-            note: `${prefix}-${index}`,
-            includeInBudget: true,
-          },
-        })
-      ).ok(),
-    ).toBe(true);
-  try {
-    await page.goto("/transactions?period=2026-01");
-    await page.locator("#transaction-filter-search").fill(prefix);
-    await expect(page).toHaveURL(new RegExp(`search=${prefix}`));
-    await expect(page.locator("#transactions-total-expenses")).toHaveText(
-      /€55\.00/,
-    );
-    await page.locator("#transaction-filter-type").click();
-    await page.keyboard.press("Escape");
-    await page.locator("#transaction-filter-category").click();
-    await page.keyboard.press("Escape");
-    await page.locator("#transaction-filter-min").fill("0.50");
-    await page.locator("#transaction-filter-max").fill("2");
-    await page.locator("#transaction-filter-sort").click();
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Enter");
-    await expect(page.locator(".finance-transaction")).toHaveCount(50);
-    await page.locator("#transaction-load-more").click();
-    await expect(page.locator(".finance-transaction")).toHaveCount(55);
-    await page.reload();
-    await expect(page.locator("#transaction-filter-search")).toHaveValue(
-      prefix,
-    );
-    await page.locator("#transaction-filter-min").fill("5");
-    // Every seeded row is €1, so a €5 minimum must leave none.
-    await expect(page.locator(".finance-transaction")).toHaveCount(0);
-    await expect(page.locator("#transaction-clear-filters")).toBeVisible();
-    await page.locator("#transaction-clear-filters").click();
-    await expect(page.locator("#transaction-filter-search")).toHaveValue("");
-  } finally {
-    await removeTransactions(request, prefix);
-  }
+  const tag = `bulk-${crypto.randomUUID().slice(0, 8)}`;
+  for (let index = 0; index < 55; index += 1)
+    await request.post("/api/v1/transactions", {
+      headers: { "idempotency-key": `${tag}-${index}` },
+      data: {
+        date: { year: 2026, month: 2, day: 1 + (index % 27) },
+        type: "TRANSACTION_TYPE_EXPENSE",
+        categoryId: index % 2 ? "groceries" : "dining",
+        amount: { minorUnits: String(1000 + index), currencyCode: "EUR" },
+        counterparty: `${tag} ${index}`,
+        includeInBudget: true,
+      },
+    });
+  await page.goto(`/transactions?period=2026-02&search=${tag}`);
+  await expect(page.locator("#transactions-total-net")).toContainText(
+    "55 transactions",
+  );
+  await expect(page.locator('[id^="transaction-row-"]')).toHaveCount(50);
+  await page.locator("#transaction-load-more").click();
+  await expect(page.locator('[id^="transaction-row-"]')).toHaveCount(55);
+  await page.locator("#transaction-filter-button").click();
+  await expectSheet(page);
+  await choose(page, "transaction-filter-category", "Dining");
+  await choose(page, "transaction-filter-sort", "Largest amount");
+  await page.locator("#transaction-filter-done").click();
+  await expect(page).toHaveURL(/categoryId=dining/);
+  await expect(page.locator("#transactions-total-net")).toContainText(
+    "28 transactions",
+  );
+  await page.reload();
+  await expect(page.locator("#transaction-filter-button")).toHaveAccessibleName(
+    "2 filters on",
+  );
+  await page.getByRole("radio", { name: "Income" }).click();
+  await expect(page.getByText("No Matching Transactions")).toBeVisible();
+  await removeTransactions(request, tag);
 });
 
-test("report charts draw income and expenses in distinct semantic colours", async ({
+test("Summary shows the pace and moves budget to cover an overspent category", async ({
   page,
   request,
 }) => {
-  const prefix = `chart-colours-${crypto.randomUUID()}`;
-  try {
-    for (const [type, categoryId] of [
-      ["TRANSACTION_TYPE_EXPENSE", "groceries"],
-      ["TRANSACTION_TYPE_INCOME", "salary"],
-    ] as const)
-      expect(
-        (
-          await request.post("/api/v1/transactions", {
-            headers: { "idempotency-key": crypto.randomUUID() },
-            data: {
-              date: { year: 2026, month: 2, day: 1 },
-              type,
-              categoryId,
-              amount: { minorUnits: "10000", currencyCode: "EUR" },
-              note: prefix,
-              includeInBudget: true,
-            },
-          })
-        ).ok(),
-      ).toBe(true);
-    await page.goto("/monthly?period=2026");
-    await expect(page.locator("#page-reports")).toBeVisible();
-    const bars = page.locator(
-      "#report-cashflow-chart .recharts-bar-rectangle path",
-    );
-    await expect(bars.first()).toBeVisible();
-    const colours = await bars.evaluateAll((items) =>
-      items.map((bar) => getComputedStyle(bar).fill),
-    );
-    expect(new Set(colours).size).toBeGreaterThanOrEqual(2);
-    await expect(
-      page.locator("#report-savings-chart .recharts-bar-rectangle").first(),
-    ).toBeVisible();
-    await expect(page.locator("#report-month-table")).toContainText("February");
-  } finally {
-    await removeTransactions(request, prefix);
-  }
-});
-
-test("every route, period picker and settings section is stable-ID covered", async ({
-  page,
-}) => {
-  const pages: [string, string][] = [
-    ["/", "overview"],
-    ["/transactions", "transactions"],
-    ["/imports", "imports"],
-    ["/budgets", "budgets"],
-    ["/reports", "reports"],
-    ["/forecast", "reports"],
-    ["/monthly", "reports"],
-    ["/category-report", "category-report"],
-    ["/scenarios", "scenarios"],
-    ["/categories", "categories"],
-    ["/recurring-commitments", "recurring-commitments"],
-    ["/categorization-rules", "categorization-rules"],
-    ["/settings", "settings"],
-  ];
-  for (const [path, name] of pages) {
-    await page.goto(path);
-    await expect(page.locator(`#page-${name}`)).toBeVisible();
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= window.innerWidth,
-      ),
-      name,
-    ).toBe(true);
-  }
-  for (const [path, id] of [
-    ["/", "#overview-period"],
-    ["/transactions", "#transactions-period"],
-    ["/budgets", "#budgets-period"],
-    ["/reports", "#report-year"],
-    ["/category-report", "#report-categories-period"],
+  const month = new Date().toISOString().slice(0, 7);
+  const [year, monthNumber] = month.split("-").map(Number);
+  const tag = `pace-${crypto.randomUUID().slice(0, 8)}`;
+  const made: string[] = [];
+  for (const [categoryId, amount] of [
+    ["pets", "40000"],
+    ["gifts", "5000"],
   ] as const) {
-    await page.goto(path);
-    await page.locator(`${id} [aria-label="Next period"]`).click();
-    await expect(page).toHaveURL(/period=/);
+    const budget = await request.post("/api/v1/budgets", {
+      data: {
+        categoryId,
+        startMonth: month,
+        endMonth: month,
+        amount: { minorUnits: amount, currencyCode: "EUR" },
+      },
+    });
+    made.push(((await budget.json()) as { id: string }).id);
   }
-  await page.goto("/reports");
-  await page.locator("#report-forecast-scenario").click();
-  await page.keyboard.press("Escape");
-  await page.goto("/no-such-page");
-  await expect(page.locator("#not-found-home")).toBeVisible();
-  await page.goto("/settings");
-  for (const section of ["general", "appearance", "display", "imports"])
-    await expect(page.locator(`#settings-section-${section}`)).toBeVisible();
-  await expect(page.locator("#settings-save-button")).toBeDisabled();
+  await request.post("/api/v1/transactions", {
+    headers: { "idempotency-key": tag },
+    data: {
+      date: { year, month: monthNumber, day: 1 },
+      type: "TRANSACTION_TYPE_EXPENSE",
+      categoryId: "gifts",
+      amount: { minorUnits: "8000", currencyCode: "EUR" },
+      counterparty: tag,
+      includeInBudget: true,
+    },
+  });
+  await page.goto("/");
+  await expect(page.locator("#overview-hero")).toContainText("Left to Spend");
+  await expect(page.locator("#overview-hero svg[role=img]")).toBeVisible();
+  const attention = page.locator("#overview-attention");
+  await expect(attention).toContainText("Gifts");
+  await page.locator("#overview-move-budget").click();
+  await expect(
+    page.getByText(/Moved €30\.00 from Pets to Gifts/),
+  ).toBeVisible();
+  const budgets = (
+    (await (await request.get("/api/v1/budgets")).json()) as {
+      budgets: {
+        id: string;
+        categoryId: string;
+        amount: { minorUnits: string };
+      }[];
+    }
+  ).budgets;
+  expect(
+    budgets.find((b) => b.categoryId === "gifts" && made.includes(b.id))?.amount
+      .minorUnits,
+  ).toBe("8000");
+  for (const budget of budgets.filter((b) => made.includes(b.id)))
+    await request.delete(`/api/v1/budgets/${budget.id}`, {
+      headers: { "if-match": "2" },
+    });
+  await removeTransactions(request, tag);
 });
 
-test("configuration create and close actions are covered for every resource", async ({
+test("every configuration list creates, edits and deletes through its sheet", async ({
   page,
 }) => {
-  for (const resource of [
-    "categories",
-    "budgets",
-    "recurring-commitments",
-    "categorization-rules",
-    "scenarios",
-  ]) {
-    await page.goto(`/${resource}`);
-    await page.locator(`#${resource}-create-button`).click();
-    await expect(page.locator("#entry-drawer-close")).toBeVisible();
-    await page.locator("#entry-drawer-close").click();
-    if (resource !== "budgets")
-      await page.locator(`#${resource}-search`).fill("no-match");
-  }
-});
-
-test("every configuration resource supports create, edit, and delete through its sheet", async ({
-  page,
-  request,
-}) => {
-  const suffix = crypto.randomUUID();
-  const resources = [
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const cases = [
     {
       resource: "categories",
-      collection: "categories",
-      value: `category-${suffix}`,
-      name: "name",
+      fill: async () => {
+        await page.locator("#name").fill(`Cat ${suffix}`);
+        await page.locator("#category-color-teal").click();
+        await page.locator("#category-symbol-gift").click();
+      },
+      label: `Cat ${suffix}`,
+      rename: async () => page.locator("#name").fill(`Cat ${suffix} 2`),
+      after: `Cat ${suffix} 2`,
     },
     {
       resource: "recurring-commitments",
-      collection: "commitments",
-      value: `commitment-${suffix}`,
-      name: "description",
+      fill: async () => {
+        await page.locator("#description").fill(`Gym ${suffix}`);
+        await choose(page, "categoryId", "Entertainment");
+        await page.locator("#amount").fill("29,90");
+      },
+      label: `Gym ${suffix}`,
+      rename: async () => page.locator("#description").fill(`Gym ${suffix} 2`),
+      after: `Gym ${suffix} 2`,
     },
     {
       resource: "categorization-rules",
-      collection: "rules",
-      value: `rule-${suffix}`,
-      name: "name",
+      fill: async () => {
+        await page.locator("#name").fill(`Rule ${suffix}`);
+        await choose(page, "categoryId", "Groceries");
+        await page.locator("#counterpartyContains").fill("market");
+      },
+      label: `Rule ${suffix}`,
+      rename: async () => page.locator("#name").fill(`Rule ${suffix} 2`),
+      after: `Rule ${suffix} 2`,
     },
     {
       resource: "scenarios",
-      collection: "scenarios",
-      value: `scenario-${suffix}`,
-      name: "name",
+      fill: async () => {
+        await page.locator("#name").fill(`Plan ${suffix}`);
+        await page.locator("#override-add").click();
+        await choose(page, "override-category-0", "Travel");
+        await page.locator("#override-amount-0").fill("900");
+      },
+      label: `Plan ${suffix}`,
+      rename: async () => page.locator("#name").fill(`Plan ${suffix} 2`),
+      after: `Plan ${suffix} 2`,
     },
-  ] as const;
-  for (const item of resources) {
+  ];
+  for (const item of cases) {
     await page.goto(`/${item.resource}`);
     await page.locator(`#${item.resource}-create-button`).click();
-    if (
-      item.resource === "recurring-commitments" ||
-      item.resource === "categorization-rules"
-    ) {
-      await page.locator("#categoryId").fill("Groceries");
-      await page.keyboard.press("Enter");
-    }
-    if (item.resource === "recurring-commitments")
-      await page.locator("#amount").fill("10.00");
-    await page.locator(`#${item.name}`).fill(item.value);
+    await expectSheet(page);
+    await item.fill();
     await page.locator(`#${item.resource}-form-save`).click();
-    const response = await request.get(`/api/v1/${item.resource}`);
-    const entity = (
-      (await response.json()) as Record<string, Array<{ id: string }>>
-    )[item.collection]?.find(
-      (candidate) =>
-        (candidate as Record<string, unknown>)[item.name] === item.value,
-    );
-    expect(entity?.id, item.resource).toBeTruthy();
-    await page.reload();
-    await page.locator(`#${item.resource}-search`).fill(item.value);
-    await page.locator(`#${item.resource}-row-${entity?.id}`).click();
-    await page.locator(`#${item.name}`).fill(item.value);
+    const row = page.locator(`[id^="${item.resource}-row-"]`, {
+      hasText: item.label,
+    });
+    await expect(row).toBeVisible();
+    await row.click();
+    await item.rename();
     await page.locator(`#${item.resource}-form-save`).click();
-    await page.locator(`#${item.resource}-search`).fill(item.value);
-    await page.locator(`#${item.resource}-row-${entity?.id}`).click();
+    const renamed = page.locator(`[id^="${item.resource}-row-"]`, {
+      hasText: item.after,
+    });
+    await expect(renamed).toBeVisible();
+    await renamed.click();
     await page.locator("#entry-delete-button").click();
     await page.locator(`#${item.resource}-delete-confirm`).click();
+    if (item.resource === "categories")
+      await expect(page.locator("#categories-table-archived")).toContainText(
+        item.after,
+      );
+    else await expect(renamed).toHaveCount(0);
   }
 });
 
-test("budgets are created, edited, copied and deleted from the budgets page", async ({
+test("budgets are created, edited, copied and deleted", async ({
   page,
   request,
 }) => {
-  const name = `budget-${crypto.randomUUID()}`;
-  await page.goto("/categories");
-  await page.locator("#categories-create-button").click();
-  await page.locator("#name").fill(name);
-  await page.locator("#categories-form-save").click();
-  const category = fromJsonString(
-    FinanceResponseSchema,
-    await (await request.get("/api/v1/categories")).text(),
-  ).categories.find((item) => item.name === name);
-  expect(category).toBeDefined();
-  try {
-    await page.goto("/budgets?period=2026-03");
-    await page.locator("#budgets-create-button").click();
-    await expectSheet(page);
-    await page.locator("#categoryId").fill(name);
-    await page.keyboard.press("Enter");
-    await page.locator("#amount").fill("25.00");
-    await page.locator("#budgets-form-save").click();
-    const row = page.locator(`#budgets-row-${category?.id}`);
-    await expect(row).toContainText("€25.00");
-    await row.click();
-    await page.locator("#amount").fill("30.00");
-    await page.locator("#budgets-form-save").click();
-    await expect(row).toContainText("€30.00");
-    await page.locator("#budgets-copy-button").click();
-    await page.goto("/budgets?period=2026-04");
-    await expect(row).toContainText("€30.00");
-    await page.goto("/budgets?period=2026-03");
-    await row.click();
-    await page.locator("#entry-delete-button").click();
-    await page.locator("#budgets-delete-confirm").click();
-    await expect(row).toHaveCount(0);
-  } finally {
-    const budgets = fromJsonString(
-      FinanceResponseSchema,
-      await (await request.get("/api/v1/budgets")).text(),
-    ).budgets.filter((item) => item.categoryId === category?.id);
-    for (const budget of budgets)
-      await request.delete(`/api/v1/budgets/${budget.id}`, {
-        headers: { "if-match": String(budget.version) },
-      });
-    if (category)
-      await request.delete(`/api/v1/categories/${category.id}`, {
-        headers: { "if-match": String(category.version) },
-      });
-  }
+  await page.goto("/budgets?period=2031-04");
+  await page.locator("#budgets-more-button").click();
+  await page.locator("#budgets-create-button").click();
+  await expectSheet(page);
+  await choose(page, "categoryId", "Education");
+  await page.locator("#amount").fill("250");
+  await page.locator("#budgets-form-save").click();
+  const row = page.locator("#budgets-row-education");
+  await expect(row).toContainText("€250.00 left");
+  await row.click();
+  await page.locator("#amount").fill("300");
+  await page.locator("#budgets-form-save").click();
+  await expect(row).toContainText("€300.00 left");
+  await page.locator("#budgets-more-button").click();
+  await page.locator("#budgets-copy-button").click();
+  await expect(page.getByText(/Budgets copied to May 2031/)).toBeVisible();
+  await row.click();
+  await page.locator("#entry-delete-button").click();
+  await page.locator("#budgets-delete-confirm").click();
+  await expect(row).toHaveCount(0);
+  const leftover = (
+    (await (await request.get("/api/v1/budgets")).json()) as {
+      budgets: {
+        id: string;
+        categoryId: string;
+        startMonth: string;
+        version: number;
+      }[];
+    }
+  ).budgets.filter(
+    (b) => b.categoryId === "education" && b.startMonth >= "2031-04",
+  );
+  for (const budget of leftover)
+    await request.delete(`/api/v1/budgets/${budget.id}`, {
+      headers: { "if-match": String(budget.version) },
+    });
 });
 
-test("CSV upload, mapping, preview and confirmation use IDs", async ({
+test("Plan switches a what-if on and lists every what-if's effect", async ({
   page,
   request,
 }) => {
-  const source = `csv-${crypto.randomUUID()}`;
+  const name = `Car ${crypto.randomUUID().slice(0, 6)}`;
+  const created = (await (
+    await request.post("/api/v1/scenarios", {
+      data: {
+        name,
+        overrides: [
+          {
+            month: "2032-03",
+            categoryId: "transportation",
+            amount: { minorUnits: "50000", currencyCode: "EUR" },
+            additional: true,
+          },
+        ],
+      },
+    })
+  ).json()) as { id: string; version: number };
+  await page.goto("/plan?year=2032");
+  const toggle = page.locator(`#scenario-toggle-${created.id}`);
+  await expect(page.locator(`#scenario-row-${created.id}`)).toContainText(
+    "−500.00",
+  );
+  await toggle.click();
+  await expect(page).toHaveURL(new RegExp(`scenarioId=${created.id}`));
+  await expect(page.locator("#report-forecast-note")).toContainText(
+    `€500.00 less than without the ${name} what-if`,
+  );
+  await page.locator("#report-months-toggle").click();
+  await expect(page.locator("#report-month-table .row")).toHaveCount(12);
+  await request.delete(`/api/v1/scenarios/${created.id}`, {
+    headers: { "if-match": String(created.version) },
+  });
+});
+
+test("imports a CSV: upload, map, preview and confirm", async ({
+  page,
+  request,
+}) => {
+  const tag = `csv-${crypto.randomUUID().slice(0, 8)}`;
   await page.goto("/imports");
   await page.locator("#import-file-upload input").setInputFiles({
-    name: "native.csv",
+    name: "bank.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from(
-      `date,amount,currency,counterparty\n2026-09-01,-12.34,USD,${source}`,
-    ),
+    buffer: Buffer.from(`date,amount,counterparty\n2026-01-03,-12.34,${tag}\n`),
   });
+  await page.locator("#source").fill(`bank-${tag}`);
   await page.locator("#import-detect").click();
-  await expect(page.locator("#source")).toHaveAttribute("aria-invalid", "true");
-  await page.locator("#source").fill(source);
-  await page.locator("#import-detect").click();
-  await expect(page.locator("#import-preview")).toBeEnabled();
+  await expect(page.locator("#map-date")).toHaveValue("date");
   await page.locator("#import-preview").click();
-  await expect(page.locator("#import-confirm")).toBeEnabled();
+  await expect(page.getByText(tag)).toBeVisible();
   await page.locator("#import-confirm").click();
-  // The import finishes after the click returns; wait for it.
-  await expect
-    .poll(
-      async () =>
-        fromJsonString(
-          FinanceResponseSchema,
-          await (
-            await request.get(`/api/v1/transactions?search=${source}`)
-          ).text(),
-        ).transactions.length,
-    )
-    .toBe(1);
-  await removeTransactions(request, source);
-});
-
-test("mobile More sheet exposes destinations by ID", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  await page.locator("#mobile-more-button").click();
-  await expect(page.locator(".finance-more-sheet")).toBeVisible();
-  await page.locator("#mobile-more-link-settings").click();
-  await expect(page.locator("#page-settings")).toBeVisible();
-  await expect(page.locator(".finance-more-sheet")).toBeHidden();
-});
-
-test("touch form fields and dropdowns keep a non-zooming font size", async ({
-  page,
-}) => {
-  test.skip(!isMobile(), "Touch-only behavior");
-  const expectReadableSize = async (selector: string) => {
-    const size = await page
-      .locator(selector)
-      .evaluate((element) =>
-        Number.parseFloat(getComputedStyle(element).fontSize),
-      );
-    expect(size, selector).toBeGreaterThanOrEqual(16);
-  };
-  await page.goto("/transactions");
-  await expectReadableSize("#transaction-filter-search");
-  await expectReadableSize("#transaction-filter-type input");
-  await openNewTransaction(page);
-  await expectReadableSize("#amount");
-  await page.goto("/imports");
-  await expectReadableSize("#source");
-});
-
-test("desktop navigation, exports, and rule preview actions have ID contracts", async ({
-  page,
-}) => {
-  test.skip(isMobile(), "Desktop-only navigation");
-  await page.goto("/");
-  await page.locator("#nav-link-transactions").click();
-  await expect(page.locator("#nav-link-transactions")).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await page.locator("#transaction-export-button").click();
-  await expect(page.locator("#transaction-export-csv")).toBeVisible();
-  await expect(page.locator("#transaction-export-json")).toBeVisible();
-  await page.locator("#nav-link-settings").click();
-  await page.locator("#settings-tabs-categorization-rules").click();
-  await page.locator("#rules-preview-toggle").click();
-  await page.locator("#rules-overwrite-manual").check();
-  await page.locator("#rules-preview-button").click();
-  await expect(page.locator("#rules-apply-button")).toBeEnabled();
-});
-
-test("settings tabs scroll sideways only", async ({ page }) => {
-  await page.goto("/settings");
-  const tabs = page.locator("#settings-tabs");
-  await expect(tabs).toBeVisible();
-  const metrics = await tabs.evaluate((element) => {
-    element.scrollTop = 10;
-    return {
-      overflowY: getComputedStyle(element).overflowY,
-      scrollTop: element.scrollTop,
-      overflow: element.scrollHeight - element.clientHeight,
-    };
-  });
-  expect(metrics.overflowY).toBe("hidden");
-  expect(metrics.scrollTop).toBe(0);
-  expect(metrics.overflow).toBeLessThanOrEqual(0);
-});
-
-test("scrolling inside an open dropdown leaves the page where it is", async ({
-  page,
-}) => {
-  test.skip(isMobile(), "Wheel input is desktop-only");
-  await page.setViewportSize({ width: 1000, height: 520 });
-  await page.goto("/transactions");
-  for (const index of [0, 1]) {
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.locator("main .ant-select").nth(index).click();
-    const option = page
-      .locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden)")
-      .locator(".ant-select-item-option")
-      .first();
-    await expect(option).toBeVisible();
-    // Let the open animation finish, as a person would before scrolling.
-    await page.waitForTimeout(300);
-    const box = await option.boundingBox();
-    if (!box) throw new Error("The open dropdown has no options");
-    await page.mouse.move(box.x + 20, box.y + 10);
-    for (let step = 0; step < 6; step += 1) {
-      await page.mouse.wheel(0, 250);
-      await page.waitForTimeout(100);
-    }
-    await page.waitForTimeout(300);
-    expect(await page.evaluate(() => window.scrollY), `dropdown ${index}`).toBe(
-      0,
-    );
-    await page.keyboard.press("Escape");
-  }
+  await expect(page.getByText("Import complete").first()).toBeVisible();
+  await removeTransactions(request, tag);
 });
 
 test("a rule with amount limits saves them in the Settings currency", async ({
@@ -635,17 +527,14 @@ test("a rule with amount limits saves them in the Settings currency", async ({
   const name = `rule-amount-${crypto.randomUUID()}`;
   await page.goto("/categorization-rules");
   await page.locator("#categorization-rules-create-button").click();
-  await page.locator("#categoryId").fill("Groceries");
-  await page.keyboard.press("Enter");
   await page.locator("#name").fill(name);
+  await choose(page, "categoryId", "Groceries");
   await page.locator("#counterpartyContains").fill("Mercadona");
-  await page.locator("#minAmount").fill("10.50");
+  await page.locator("#minAmount").fill("10,50");
   await page.locator("#maxAmount").fill("200");
   await page.locator("#categorization-rules-form-save").click();
-  await expect(
-    page.locator(".ant-drawer-open .finance-entry-sheet"),
-  ).toHaveCount(0);
-  const rules = (
+  await expect(page.locator(".sheet")).toHaveCount(0);
+  const rule = (
     (await (await request.get("/api/v1/categorization-rules")).json()) as {
       rules: {
         id: string;
@@ -653,22 +542,60 @@ test("a rule with amount limits saves them in the Settings currency", async ({
         minMinorUnits?: string;
         maxMinorUnits?: string;
         currencyCode?: string;
-        version: number;
       }[];
     }
-  ).rules;
-  const rule = rules.find((candidate) => candidate.name === name);
+  ).rules.find((candidate) => candidate.name === name);
   expect(rule).toMatchObject({
     minMinorUnits: "1050",
     maxMinorUnits: "20000",
     currencyCode: "EUR",
   });
   await page.reload();
-  await page.locator("#categorization-rules-search").fill(name);
   await page.locator(`#categorization-rules-row-${rule?.id}`).click();
   await expect(page.locator("#minAmount")).toHaveValue("10.50");
   await page.locator("#entry-delete-button").click();
   await page.locator("#categorization-rules-delete-confirm").click();
+});
+
+test("Settings apply at once, including dark appearance", async ({ page }) => {
+  await page.goto("/settings");
+  await page.getByRole("radio", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  const background = await page.evaluate(
+    () => getComputedStyle(document.body).backgroundColor,
+  );
+  expect(background).toBe("rgb(0, 0, 0)");
+  await page.reload();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.getByRole("radio", { name: "System" }).click();
+  await expect(page.locator("html")).not.toHaveClass(/dark/);
+});
+
+test("screens show skeletons, not spinners, while data loads", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/reports/**", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await route.continue();
+  });
+  await page.goto("/");
+  const loading = page.locator('[role=status][aria-busy="true"]').first();
+  await expect(loading).toBeVisible();
+  await expect(loading.locator(".skeleton").first()).toBeVisible();
+  await expect(page.locator(".spinner")).toHaveCount(0);
+  await expect(page.locator("#overview-hero")).toBeVisible({ timeout: 5000 });
+});
+
+test("touch fields keep a 16px font so phones never zoom", async ({ page }) => {
+  test.skip(!isMobile(), "Phones only");
+  await page.goto("/");
+  await openNewTransaction(page);
+  for (const selector of ["#counterparty", "#note", "#categoryId"]) {
+    const size = await page
+      .locator(selector)
+      .evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
+    expect(size).toBeGreaterThanOrEqual(16);
+  }
 });
 
 /** A second browser, signed in as another synthetic person. */
@@ -773,9 +700,12 @@ test("shares a household after an in-app invite, and keeps personal money apart"
     await rui.page.goto("/");
     await expect(rui.page.locator("#invite-banner")).toContainText("Casa E2E");
     await rui.page.locator("#invite-banner-accept").click();
-    await expect(
-      rui.page.locator(".finance-page-head .finance-account-badge"),
-    ).toContainText("Casa E2E");
+    await rui.page.locator("#user-profile-button").click();
+    await expect(rui.page.locator("#account-switch-household")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await rui.page.keyboard.press("Escape");
 
     // Money Ana adds to the household shows for Rui, not in his personal account.
     const note = `shared-${Date.now()}`;
@@ -797,10 +727,8 @@ test("shares a household after an in-app invite, and keeps personal money apart"
     expect(created.status()).toBe(201);
     await rui.page.goto(`/transactions?period=2026-03&search=${note}`);
     await expect(rui.page.getByText(note).first()).toBeVisible();
-    if (isMobile()) {
-      await rui.page.locator("#mobile-more-button").click();
-      await rui.page.locator("#mobile-account-switch-personal").click();
-    } else await rui.page.locator("#account-switch-personal").click();
+    await rui.page.locator("#user-profile-button").click();
+    await rui.page.locator("#account-switch-personal").click();
     await expect(rui.page.locator("#page-transactions")).toBeVisible();
     await expect(rui.page.getByText(note)).toHaveCount(0);
   } finally {

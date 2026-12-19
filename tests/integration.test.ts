@@ -439,6 +439,194 @@ describe("HTTP contracts and SQLite persistence", () => {
     expect(category.totals?.income).toBe(20000n);
     expect((await get("reports/dashboard?year=2026")).statusCode).toBe(200);
   });
+  it("reports each day of a month with spending that counts toward budgets", async () => {
+    await post("budgets", {
+      categoryId: builtin("groceries"),
+      startMonth: "2026-01",
+      amount: { minorUnits: "50000", currencyCode: "EUR" },
+    });
+    await makeTransaction({ date: { year: 2026, month: 1, day: 3 } });
+    await makeTransaction({
+      date: { year: 2026, month: 1, day: 3 },
+      includeInBudget: false,
+      amount: { minorUnits: "1000", currencyCode: "EUR" },
+    });
+    // No budget for this category, so it is spending but not budgeted spending.
+    await makeTransaction({
+      date: { year: 2026, month: 1, day: 20 },
+      categoryId: builtin("travel"),
+      amount: { minorUnits: "7000", currencyCode: "EUR" },
+    });
+    const daily = fromJson(
+      p.ReportResponseSchema,
+      (await get("reports/daily?year=2026&month=1")).json(),
+    );
+    expect(daily.rows).toHaveLength(31);
+    expect(daily.rows[2]).toMatchObject({
+      key: "2026-01-03",
+      expenses: 13345n,
+      budgetedExpenses: 12345n,
+    });
+    expect(daily.rows[19]?.budgetedExpenses).toBe(0n);
+    expect(daily.totals?.budgetedExpenses).toBe(12345n);
+    expect((await get("reports/daily?year=2026")).statusCode).toBe(400);
+    const categories = fromJson(
+      p.ReportResponseSchema,
+      (await get("reports/categories?year=2026&month=1")).json(),
+    );
+    expect(
+      categories.rows.find((row) => row.key === "groceries")?.budgetedExpenses,
+    ).toBe(12345n);
+  });
+
+  it("moves budget for one month in a single step and keeps other months", async () => {
+    for (const [category, amount] of [
+      ["groceries", "50000"],
+      ["dining", "20000"],
+    ] as const)
+      expect(
+        (
+          await post("budgets", {
+            categoryId: builtin(category),
+            startMonth: "2026-03",
+            amount: { minorUnits: amount, currencyCode: "EUR" },
+          })
+        ).statusCode,
+      ).toBe(201);
+    const moved = await post("budgets/move", {
+      month: "2026-03",
+      fromCategoryId: builtin("groceries"),
+      toCategoryId: builtin("dining"),
+      amount: { minorUnits: "8000", currencyCode: "EUR" },
+    });
+    expect(moved.statusCode, moved.body).toBe(200);
+    const budgets = fromJson(
+      p.FinanceResponseSchema,
+      (await get("budgets")).json(),
+    )
+      .budgets.map((b) => [
+        b.categoryId,
+        b.startMonth,
+        b.endMonth,
+        b.amount?.minorUnits,
+      ])
+      .sort((a, b) => String(a).localeCompare(String(b)));
+    expect(budgets).toEqual([
+      ["dining", "2026-03", "2026-03", 28000n],
+      ["dining", "2026-04", "", 20000n],
+      ["groceries", "2026-03", "2026-03", 42000n],
+      ["groceries", "2026-04", "", 50000n],
+    ]);
+    // A second move this month updates the month-only budgets in place.
+    expect(
+      (
+        await post("budgets/move", {
+          month: "2026-03",
+          fromCategoryId: builtin("dining"),
+          toCategoryId: builtin("groceries"),
+          amount: { minorUnits: "3000", currencyCode: "EUR" },
+        })
+      ).statusCode,
+    ).toBe(200);
+    const march = fromJson(
+      p.ReportResponseSchema,
+      (await get("reports/categories?year=2026&month=3")).json(),
+    );
+    expect(march.rows.find((r) => r.key === "groceries")?.budget).toBe(45000n);
+    expect(march.rows.find((r) => r.key === "dining")?.budget).toBe(25000n);
+    const tooMuch = await post("budgets/move", {
+      month: "2026-03",
+      fromCategoryId: builtin("dining"),
+      toCategoryId: builtin("groceries"),
+      amount: { minorUnits: "999999", currencyCode: "EUR" },
+    });
+    expect(tooMuch.statusCode).toBe(400);
+    expect(tooMuch.json()).toMatchObject({ code: "BUDGET_TOO_SMALL" });
+    expect((await get("budgets")).json()).toMatchObject({
+      budgets: expect.arrayContaining([
+        expect.objectContaining({
+          categoryId: "dining",
+          startMonth: "2026-03",
+          amount: { minorUnits: "25000", currencyCode: "EUR" },
+        }),
+      ]) as unknown,
+    });
+  });
+
+  it("deletes many transactions at once, or none when one changed", async () => {
+    const rows = [
+      await makeTransaction(),
+      await makeTransaction(),
+      await makeTransaction(),
+    ];
+    const stale = await post("transactions/bulk-delete", {
+      transactions: [
+        { id: rows[0]?.id ?? "", version: rows[0]?.version ?? 0 },
+        { id: rows[1]?.id ?? "", version: 99 },
+      ],
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(
+      fromJson(p.FinanceResponseSchema, (await get("transactions")).json())
+        .transactions,
+    ).toHaveLength(3);
+    const done = await post("transactions/bulk-delete", {
+      transactions: rows.slice(0, 2).map((row) => ({
+        id: row.id,
+        version: row.version,
+      })),
+    });
+    expect(done.statusCode, done.body).toBe(200);
+    expect(done.json()).toEqual({ deleted: 2 });
+    expect(
+      fromJson(
+        p.FinanceResponseSchema,
+        (await get("transactions")).json(),
+      ).transactions.map((t) => t.id),
+    ).toEqual([rows[2]?.id]);
+  });
+
+  it("forecasts with a what-if, the year without it, and every what-if's effect", async () => {
+    const plan = (name: string, minor: string) =>
+      post("scenarios", {
+        name,
+        overrides: [
+          {
+            month: "2030-06",
+            categoryId: builtin("travel"),
+            amount: { minorUnits: minor, currencyCode: "EUR" },
+            additional: true,
+          },
+        ],
+      });
+    const trip = fromJson(
+      p.ScenarioSchema,
+      (await plan("Trip", "90000")).json(),
+    );
+    await plan("Weekend", "10000");
+    const forecast = fromJson(
+      p.ReportResponseSchema,
+      (await get(`reports/forecast?year=2030&scenarioId=${trip.id}`)).json(),
+    );
+    expect(forecast.baseline).toHaveLength(12);
+    const without = forecast.baseline.reduce(
+      (sum, r) => sum + r.netSavings,
+      0n,
+    );
+    expect(forecast.totals?.netSavings).toBe(without - 90000n);
+    expect(
+      forecast.scenarioImpacts
+        .map((impact) => impact.difference)
+        .sort((a, b) => (a < b ? -1 : 1)),
+    ).toEqual([-90000n, -10000n]);
+    const plain = fromJson(
+      p.ReportResponseSchema,
+      (await get("reports/forecast?year=2030")).json(),
+    );
+    expect(plain.baseline).toHaveLength(0);
+    expect(plain.scenarioImpacts).toHaveLength(2);
+  });
+
   it("copies budgets for months and years and stores commitments and scenarios", async () => {
     const b = await post("budgets", {
       categoryId: builtin("groceries"),

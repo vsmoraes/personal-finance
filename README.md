@@ -5,7 +5,7 @@
 
 A private finance app for transactions, budgets, forecasts, reports, and CSV imports. It keeps every amount in its original currency—there is no exchange-rate conversion.
 
-The UI is React, TypeScript, and Ant Design. The API is Fastify, the database is SQLite, and the API contracts are generated from Protobuf.
+The UI is React and TypeScript on the app's own design system (see `docs/design-system.md`). The API is Fastify, the database is SQLite, and the API contracts are generated from Protobuf.
 
 Sign-in uses Google Identity Services and a server-side session. For internet access, terminate HTTPS at a trusted reverse proxy and set `APP_ORIGIN` to its public HTTPS origin.
 
@@ -105,16 +105,16 @@ Migrations run automatically at startup and are checksum-protected. Never edit a
 ## How the app works
 
 - Transactions, budgets, recurring commitments, and what-if plans each retain their own currency.
-- Overview and Transactions share the same entry drawer.
+- The green + beside the tab bar adds a transaction from any screen; the same sheet edits one.
 - Reports show one selected currency at a time; values in different currencies are never added together.
 - CSV imports validate and preview data before an atomic confirmation. Repeating the same import is safe.
-- Settings include language, date formats, light/dark/custom themes, and import defaults.
+- Settings include language, currency, timezone, light/dark/system appearance and import defaults, and save as you change them.
 
 ## Project layout
 
 ```text
 apps/api        Fastify API and HTTP adapters
-apps/web        React + Ant Design application
+apps/web        React application and its design system (src/ui)
 packages/domain Financial rules and money arithmetic
 packages/application Use cases and orchestration
 packages/database SQLite adapter and migrations

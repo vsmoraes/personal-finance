@@ -377,7 +377,7 @@ export function financeServer(
     {
       title: "Get budget status",
       description:
-        "How spending compares with each category's budget for a month (or a whole year), including what is left or over.",
+        "How spending compares with each category's budget for a month (or a whole year), including what is left or over. For the current month it also says whether spending is ahead of or behind an even pace, and how much is left per day.",
       inputSchema: period,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -425,14 +425,59 @@ export function financeServer(
             : totals.variance < 0n
               ? `Overall ${show(-totals.variance)} over budget.`
               : `Overall ${show(totals.variance)} left.`;
+        let pace: {
+          day: number;
+          daysLeft: number;
+          spentSoFar: string;
+          evenPace: string;
+          perDayLeft: string;
+          ahead: boolean;
+        } | null = null;
+        const thisMonth = today.slice(0, 7);
+        if (
+          month &&
+          `${year}-${String(month).padStart(2, "0")}` === thisMonth &&
+          (totals?.budget ?? 0n) > 0n
+        ) {
+          const daily = await finance.report(
+            "daily",
+            create(p.ReportRequestSchema, {
+              year,
+              month,
+              currencyCode: currency,
+            }),
+          );
+          const day = Number(today.slice(8, 10));
+          const days = daily.rows.length;
+          const budget = totals?.budget ?? 0n;
+          const spent = daily.rows
+            .slice(0, day)
+            .reduce((sum, row) => sum + row.budgetedExpenses, 0n);
+          const even = (budget * BigInt(day)) / BigInt(days);
+          const daysLeft = days - day + 1;
+          const left = budget - spent;
+          pace = {
+            day,
+            daysLeft,
+            spentSoFar: show(spent),
+            evenPace: show(even),
+            perDayLeft: show(left > 0n ? left / BigInt(daysLeft) : 0n),
+            ahead: spent > even,
+          };
+        }
         return result(
           [
             overall,
+            ...(pace
+              ? [
+                  `By day ${pace.day}, ${pace.spentSoFar} spent against an even pace of ${pace.evenPace} (${pace.ahead ? "ahead of" : "within"} pace). About ${pace.perDayLeft} a day left for the next ${pace.daysLeft} days.`,
+                ]
+              : []),
             ...budgets.map(
               (b) => `${b.category}: ${b.spent} of ${b.budget} — ${b.status}`,
             ),
           ].join("\n"),
-          { year, month, budgets, overall },
+          { year, month, budgets, overall, pace },
         );
       }),
   );
@@ -552,12 +597,16 @@ export function financeServer(
       {
         title: "Delete transaction",
         description:
-          "Deletes one transaction by ID, for example to undo a mistaken entry. Confirm with the user first.",
+          "Deletes one transaction by ID, or several at once with ids, for example to undo a mistaken entry or remove a duplicated import. Several are deleted together or not at all. Confirm with the user first.",
         inputSchema: {
           id: z
             .string()
             .optional()
             .describe("The transaction ID, from search_transactions."),
+          ids: z
+            .array(z.string())
+            .optional()
+            .describe("Several transaction IDs to delete together, up to 500."),
         },
         annotations: {
           readOnlyHint: false,
@@ -568,6 +617,40 @@ export function financeServer(
       },
       (input) =>
         writes(async () => {
+          const many = [
+            ...new Set((input.ids ?? []).map((v) => v.trim()).filter(Boolean)),
+          ];
+          if (many.length) {
+            if (input.id?.trim() && !many.includes(input.id.trim()))
+              many.push(input.id.trim());
+            if (many.length > 500)
+              return failure(
+                "Delete at most 500 transactions at a time. Nothing was deleted.",
+              );
+            const { categories, show } = await context();
+            const found = [];
+            for (const one of many)
+              found.push(
+                await kit.requireRecord(
+                  "transactions",
+                  one,
+                  "search_transactions",
+                ),
+              );
+            const count = await finance.deleteTransactions(
+              create(p.BulkDeleteRequestSchema, {
+                transactions: found.map((t) => ({
+                  id: t.id,
+                  version: t.version,
+                })),
+              }),
+            );
+            const removed = found.map((t) => describe(t, categories, show));
+            return result(
+              `Deleted ${count} transaction${count === 1 ? "" : "s"}.`,
+              { deleted: count, transactions: removed },
+            );
+          }
           const id = (input.id ?? "").trim();
           if (!id || id.length > 200)
             return failure(

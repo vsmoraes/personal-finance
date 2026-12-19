@@ -15,37 +15,38 @@ The assistant then opens a sign-in window. Sign in with Google as usual, then ap
 
 Assistants can do everything the app does except change Settings. Each area's tools live in their own file under `apps/api/src/mcp/`.
 
-| Area          | Tool                          | Access | What it does                                                                       |
-| ------------- | ----------------------------- | ------ | ---------------------------------------------------------------------------------- |
-| Transactions  | `search_transactions`         | read   | Filter by text, dates, category, type and amount; newest matches plus totals       |
-|               | `add_transaction`             | write  | Records an expense or income; optional `idempotency_key` makes retries safe        |
-|               | `update_transaction`          | write  | Changes amount, category, merchant, date, note or budget inclusion                 |
-|               | `recategorize_transactions`   | write  | Moves up to 1000 transactions to a category                                        |
-|               | `delete_transaction`          | write  | Deletes one transaction                                                            |
-| Categories    | `list_categories`             | read   | Categories with default monthly budgets and IDs; optionally archived ones          |
-|               | `save_category`               | write  | Creates or updates: name, type, budgeted, default monthly budget, colour, archived |
-|               | `delete_category`             | write  | Archives a category (past transactions keep it)                                    |
-| Budgets       | `list_budgets`                | read   | Default and month-specific budgets with IDs                                        |
-|               | `get_budget_status`           | read   | Spent against budget per category for a month or year                              |
-|               | `set_budget`                  | write  | Budget from a month on, for one month, or for a range                              |
-|               | `delete_budget`               | write  | Deletes a month-specific or range budget                                           |
-|               | `copy_budgets`                | write  | Copies a month's budgets to other months, or a year to another year                |
-| Recurring     | `list_recurring_commitments`  | read   | Rent, subscriptions, salary and other regular amounts                              |
-|               | `save_recurring_commitment`   | write  | Adds or updates one                                                                |
-|               | `delete_recurring_commitment` | write  | Deletes one                                                                        |
-| Rules         | `list_rules`                  | read   | Categorization rules in the order they run                                         |
-|               | `save_rule`                   | write  | Adds or updates a rule                                                             |
-|               | `delete_rule`                 | write  | Deletes a rule                                                                     |
-|               | `preview_rules`               | read   | Which transactions the rules would move, without changing anything                 |
-|               | `apply_rules`                 | write  | Runs the rules over existing transactions                                          |
-| What-if plans | `list_plans`                  | read   | Plans and their changes                                                            |
-|               | `save_plan`                   | write  | Creates or updates a plan and its list of changes                                  |
-|               | `delete_plan`                 | write  | Deletes a plan                                                                     |
-| Reports       | `get_summary`                 | read   | Income, expenses, savings rate and top categories for a month or year              |
-|               | `get_year_report`             | read   | Actual figures for each month of a year                                            |
-|               | `get_forecast`                | read   | Actual past months and forecast future months, optionally with a plan              |
-| Imports       | `preview_import`              | write  | Reads CSV text: first the headers, then a preview with a column mapping            |
-|               | `confirm_import`              | write  | Saves a previewed import, skipping duplicates                                      |
+| Area          | Tool                          | Access | What it does                                                                                   |
+| ------------- | ----------------------------- | ------ | ---------------------------------------------------------------------------------------------- |
+| Transactions  | `search_transactions`         | read   | Filter by text, dates, category, type and amount; newest matches plus totals                   |
+|               | `add_transaction`             | write  | Records an expense or income; optional `idempotency_key` makes retries safe                    |
+|               | `update_transaction`          | write  | Changes amount, category, merchant, date, note or budget inclusion                             |
+|               | `recategorize_transactions`   | write  | Moves up to 1000 transactions to a category                                                    |
+|               | `delete_transaction`          | write  | Deletes one transaction, or several together with `ids`                                        |
+| Categories    | `list_categories`             | read   | Categories with default monthly budgets and IDs; optionally archived ones                      |
+|               | `save_category`               | write  | Creates or updates: name, type, budgeted, default monthly budget, colour, symbol, archived     |
+|               | `delete_category`             | write  | Archives a category (past transactions keep it)                                                |
+| Budgets       | `list_budgets`                | read   | Default and month-specific budgets with IDs                                                    |
+|               | `get_budget_status`           | read   | Spent against budget per category for a month or year, and this month's pace                   |
+|               | `set_budget`                  | write  | Budget from a month on, for one month, or for a range                                          |
+|               | `delete_budget`               | write  | Deletes a month-specific or range budget                                                       |
+|               | `copy_budgets`                | write  | Copies a month's budgets to other months, or a year to another year                            |
+|               | `move_budget`                 | write  | Moves budget from one category to another for a single month                                   |
+| Recurring     | `list_recurring_commitments`  | read   | Rent, subscriptions, salary and other regular amounts                                          |
+|               | `save_recurring_commitment`   | write  | Adds or updates one                                                                            |
+|               | `delete_recurring_commitment` | write  | Deletes one                                                                                    |
+| Rules         | `list_rules`                  | read   | Categorization rules in the order they run                                                     |
+|               | `save_rule`                   | write  | Adds or updates a rule                                                                         |
+|               | `delete_rule`                 | write  | Deletes a rule                                                                                 |
+|               | `preview_rules`               | read   | Which transactions the rules would move, without changing anything                             |
+|               | `apply_rules`                 | write  | Runs the rules over existing transactions                                                      |
+| What-if plans | `list_plans`                  | read   | Plans and their changes                                                                        |
+|               | `save_plan`                   | write  | Creates or updates a plan and its list of changes                                              |
+|               | `delete_plan`                 | write  | Deletes a plan                                                                                 |
+| Reports       | `get_summary`                 | read   | Income, expenses, savings rate and top categories for a month or year                          |
+|               | `get_year_report`             | read   | Actual figures for each month of a year                                                        |
+|               | `get_forecast`                | read   | Actual past months and forecast future months, optionally with a plan, and every plan's effect |
+| Imports       | `preview_import`              | write  | Reads CSV text: first the headers, then a preview with a column mapping                        |
+|               | `confirm_import`              | write  | Saves a previewed import, skipping duplicates                                                  |
 
 Write tools are listed for every connection, but on a read-only connection they change nothing and explain how to reconnect with write access. The server's instructions ask assistants to read back what will change and get confirmation before any write; the tools also carry MCP `readOnlyHint` and `destructiveHint` annotations so clients can prompt.
 

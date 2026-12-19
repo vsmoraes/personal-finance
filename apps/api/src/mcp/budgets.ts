@@ -282,4 +282,80 @@ export function registerBudgetTools(server: McpServer, kit: Toolkit) {
         );
       }),
   );
+
+  server.registerTool(
+    "move_budget",
+    {
+      title: "Move budget between categories",
+      description:
+        "Moves part of one category's budget to another for a single month, for example to cover overspending in Dining from what is left in Transport. Only that month changes; the months around it keep their budgets. Both changes happen together or not at all. Confirm with the user first.",
+      inputSchema: {
+        from_category: z
+          .string()
+          .optional()
+          .describe("Category ID or name to take budget from."),
+        to_category: z
+          .string()
+          .optional()
+          .describe("Category ID or name to give budget to."),
+        amount: z
+          .union([z.number(), z.string()])
+          .optional()
+          .describe("Amount to move, in the user's currency."),
+        month: z
+          .string()
+          .optional()
+          .describe("YYYY-MM. Defaults to the current month."),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    (input) =>
+      writes(async () => {
+        const { categories, currency, today, show } = await context();
+        const from = requireCategory(categories, input.from_category, {
+          active: true,
+        });
+        const to = requireCategory(categories, input.to_category, {
+          active: true,
+        });
+        if (from.id === to.id)
+          throw new InputProblem(
+            "Pick two different categories. Nothing was changed.",
+          );
+        const amount = parseAmount(
+          amountInput(input.amount, currency, "amount to move"),
+          currency,
+        );
+        const month =
+          monthInput(input.month, today, "month") ?? today.slice(0, 7);
+        const saved = await finance.moveBudget(
+          create(p.BudgetMoveRequestSchema, {
+            month,
+            fromCategoryId: from.id,
+            toCategoryId: to.id,
+            amount: money(amount, currency),
+          }),
+        );
+        const [fromBudget, toBudget] = saved;
+        return result(
+          `Moved ${show(amount)} from ${categoryLabel(from)} to ${categoryLabel(to)} for ${monthName(month)}. ${categoryLabel(from)} is now ${show(fromBudget?.amount?.minorUnits ?? 0n)} and ${categoryLabel(to)} ${show(toBudget?.amount?.minorUnits ?? 0n)} that month, before repeating costs.`,
+          {
+            month,
+            moved: show(amount),
+            budgets: saved.map((b) => ({
+              id: b.id,
+              category: categoryLabel(
+                categories.find((c) => c.id === b.categoryId),
+              ),
+              amount: show(b.amount?.minorUnits ?? 0n),
+            })),
+          },
+        );
+      }, "Nothing was changed."),
+  );
 }

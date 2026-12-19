@@ -1,0 +1,117 @@
+/*
+ * Personal Finance design system: tokens.
+ * Each colour has one job. Green means you can tap it, red means a problem or
+ * a loss, a category colour means that category, and everything else is grey.
+ */
+:root {
+  --skeleton-shine: rgba(255, 255, 255, 0.55);
+  color-scheme: light;
+  --background: #f2f2f7;
+  --surface: #ffffff;
+  --surface-raised: #f2f2f7;
+  --label: #000000;
+  --label-secondary: rgba(60, 60, 67, 0.6);
+  --label-tertiary: rgba(60, 60, 67, 0.3);
+  --separator: rgba(60, 60, 67, 0.29);
+  --fill: rgba(118, 118, 128, 0.12);
+  --fill-strong: rgba(120, 120, 128, 0.2);
+  --action: #34c759;
+  --action-pressed: #2daf4e;
+  --action-text: #008932;
+  --action-tint: rgba(52, 199, 89, 0.15);
+  --alert: #ff383c;
+  --alert-text: #e9152d;
+  --alert-tint: rgba(255, 56, 60, 0.12);
+  --glass: rgba(255, 255, 255, 0.66);
+  --glass-edge: rgba(255, 255, 255, 0.95);
+  --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.1);
+  --glass-selected: rgba(118, 118, 128, 0.14);
+  --scrim: rgba(0, 0, 0, 0.25);
+  --raised-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
+
+  --font-text:
+    -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-money:
+    ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui,
+    "Segoe UI", Roboto, sans-serif;
+
+  --radius-tile: 8px;
+  --radius-key: 10px;
+  --radius-small: 17px;
+  --radius-control: 22px;
+  --radius-card: 26px;
+  --radius-bar: 31px;
+  --radius-sheet: 38px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --touch: 44px;
+}
+
+:root.dark {
+  --skeleton-shine: rgba(255, 255, 255, 0.07);
+  color-scheme: dark;
+  --background: #000000;
+  --surface: #1c1c1e;
+  --surface-raised: #2c2c2e;
+  --label: #ffffff;
+  --label-secondary: rgba(235, 235, 245, 0.6);
+  --label-tertiary: rgba(235, 235, 245, 0.3);
+  --separator: rgba(84, 84, 88, 0.65);
+  --fill: rgba(118, 118, 128, 0.24);
+  --fill-strong: rgba(120, 120, 128, 0.36);
+  --action: #30d158;
+  --action-pressed: #28b04a;
+  --action-text: #30d158;
+  --action-tint: rgba(48, 209, 88, 0.2);
+  --alert: #ff4245;
+  --alert-text: #ff6165;
+  --alert-tint: rgba(255, 66, 69, 0.2);
+  --glass: rgba(37, 37, 40, 0.62);
+  --glass-edge: rgba(255, 255, 255, 0.14);
+  --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  --glass-selected: rgba(255, 255, 255, 0.12);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --raised-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --action-text: #006e28;
+    --label-secondary: rgba(60, 60, 67, 0.8);
+  }
+  :root.dark {
+    --label-secondary: rgba(235, 235, 245, 0.8);
+  }
+}
+
+/* Category colours: ten choices, each tuned for light and dark. */
+:root {
+  --cat-brown: #ac7f5e;
+  --cat-orange: #ff8d28;
+  --cat-purple: #cb30e0;
+  --cat-blue: #0088ff;
+  --cat-yellow: #ffcc00;
+  --cat-indigo: #6155f5;
+  --cat-teal: #00c3d0;
+  --cat-cyan: #00c0e8;
+  --cat-mint: #00c8b3;
+  --cat-gray: #8e8e93;
+}
+:root.dark {
+  --cat-brown: #b78a66;
+  --cat-orange: #ff9230;
+  --cat-purple: #db34f2;
+  --cat-blue: #0091ff;
+  --cat-yellow: #ffd600;
+  --cat-indigo: #6d7cff;
+  --cat-teal: #00d2e0;
+  --cat-cyan: #3cd3fe;
+  --cat-mint: #00dac3;
+  --cat-gray: #8e8e93;
+}
