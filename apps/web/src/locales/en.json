@@ -628,5 +628,8 @@
   "yourColorsHelp": "Language, appearance, colours and date format are yours alone. When each account's colours are on, switching to a household also switches to its colours.",
   "accountColors": "Household Colours",
   "accountColorsHelp": "Everyone in the household sees these colours, unless they keep their own everywhere.",
-  "reversedOn": "Reversed on {{date}}. It no longer counts in any total."
+  "reversedOn": "Reversed on {{date}}. It no longer counts in any total.",
+  "newAccount": "New Account",
+  "shareMoney": "Share money with someone",
+  "inviteByEmail": "Invite by email"
 }

@@ -1,16 +1,8 @@
-import { createContext, useContext, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 
-import type { Transaction } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
-import {
-  type Account,
-  useAccountMenu,
-  useAccounts,
-} from "../shared/accounts.tsx";
-import { useSettings } from "../shared/api.ts";
-import { type AuthUser, UserAvatar, useSignOut } from "../shared/auth.tsx";
-import { useMoney } from "../shared/money.tsx";
+import { useAccountMenu, useAccounts } from "../shared/accounts.tsx";
+import { UserAvatar, useSignOut } from "../shared/auth.tsx";
 import {
   nearbyMonths,
   type Period,
@@ -22,21 +14,10 @@ import { IconButton } from "../ui/components.tsx";
 import { Icon, type SymbolName } from "../ui/icons.tsx";
 import { Menu } from "../ui/overlays.tsx";
 import { useToast } from "../ui/overlays.tsx";
-import { useMonthBudget } from "./month.ts";
-import type { EntryPreset } from "./transaction-sheet.tsx";
 
-/** Opens the transaction sheet from anywhere: new, or editing one. */
-export type EntryApi = {
-  openTransaction: (transaction?: Transaction, preset?: EntryPreset) => void;
-  user: AuthUser;
-};
-export const EntryContext = createContext<EntryApi>({
-  openTransaction: () => undefined,
-  user: { id: "", displayName: "", pictureUrl: "" },
-});
-export function useEntry() {
-  return useContext(EntryContext);
-}
+export { type EntryApi, EntryContext, useEntry } from "./entry.ts";
+import { SidebarAccounts } from "./account-stack.tsx";
+import { useEntry } from "./entry.ts";
 
 /**
  * The avatar at the top right of each main screen. It holds everything that
@@ -200,7 +181,7 @@ export function Sidebar() {
         </span>
         {t("appName")}
       </div>
-      <AccountCards compact />
+      <SidebarAccounts />
       <button
         type="button"
         id="sidebar-new-transaction"
@@ -235,196 +216,6 @@ export function Sidebar() {
         </Link>
       </nav>
     </aside>
-  );
-}
-
-/**
- * The account cards: the open account in front with what is left to spend
- * this month, the others behind it. Swiping or tapping one opens it.
- */
-export function AccountCards({ compact = false }: { compact?: boolean }) {
-  const { t } = useTranslation();
-  const { accounts, current, switchTo } = useAccounts();
-  const user = useEntry().user;
-  const currency = useSettings().data?.defaultCurrency ?? "EUR";
-  const money = useMoney(currency);
-  const month = useMonthBudget();
-  const scroller = useRef<HTMLDivElement>(null);
-  const settleTimer = useRef(0);
-  const ordered = [...accounts].sort((a, b) =>
-    a.kind === b.kind ? 0 : a.kind === "personal" ? -1 : 1,
-  );
-  const index = Math.max(
-    0,
-    ordered.findIndex((account) => account.id === current.id),
-  );
-  useEffect(() => {
-    const element = scroller.current;
-    if (!element || compact) return;
-    element.scrollTo?.({ left: index * element.clientWidth * 0.86 });
-  }, [index, compact]);
-  const settle = () => {
-    const element = scroller.current;
-    if (!element) return;
-    const shown = Math.round(element.scrollLeft / (element.clientWidth * 0.86));
-    const target = ordered[shown];
-    if (target && target.id !== current.id) switchTo(target.id);
-  };
-  const who = (account: Account) => {
-    if (account.kind === "personal") return t("justYou");
-    const others = account.members
-      .filter((member) => member.id !== user.id)
-      .map((member) => member.displayName.split(" ")[0]);
-    return others.length
-      ? t("youAnd", { names: others.join(", ") })
-      : t("justYou");
-  };
-  const name = (account: Account) =>
-    account.kind === "personal" ? t("personalAccount") : account.name;
-  const share =
-    month.budget > 0n
-      ? Math.min(100, Number((month.spent * 100n) / month.budget))
-      : 0;
-  const front = (
-    <>
-      <div className="account-card-top">
-        <span className="account-card-name">{name(current)}</span>
-        <span className="account-card-who">{who(current)}</span>
-      </div>
-      {month.query.isPending ? (
-        <span className="skeleton" style={{ width: "60%", height: 34 }} />
-      ) : month.budget > 0n ? (
-        <>
-          <span className="account-card-label">
-            {month.left < 0n ? t("overBudget") : t("leftToSpend")}
-          </span>
-          <span
-            className="account-card-amount money"
-            id={compact ? undefined : "account-card-left"}
-          >
-            <Odometer
-              text={money(month.left < 0n ? -month.left : month.left)}
-            />
-          </span>
-          <span className="account-card-bar" aria-hidden>
-            <span style={{ width: `${share}%` }} />
-          </span>
-          <span className="account-card-foot">
-            <span>{t("ofAmount", { amount: money(month.budget) })}</span>
-            {month.daysLeft > 0 ? (
-              <span>{t("daysLeft", { count: month.daysLeft })}</span>
-            ) : null}
-          </span>
-        </>
-      ) : (
-        <>
-          <span className="account-card-label">{t("spentThisMonth")}</span>
-          <span className="account-card-amount money">
-            <Odometer text={money(month.expenses)} />
-          </span>
-        </>
-      )}
-    </>
-  );
-  if (compact)
-    return (
-      <div className="account-stack" role="group" aria-label={t("account")}>
-        {ordered
-          .filter((account) => account.id !== current.id)
-          .map((account) => (
-            <button
-              key={account.id}
-              type="button"
-              id={`sidebar-account-${account.kind}`}
-              className="account-tab"
-              onClick={() => switchTo(account.id)}
-              aria-label={t("switchToAccount", { name: name(account) })}
-            >
-              <span>{name(account)}</span>
-              <span className="secondary">{who(account)}</span>
-            </button>
-          ))}
-        <div className="account-card is-compact" aria-current="true">
-          {front}
-        </div>
-      </div>
-    );
-  return (
-    <div className="account-cards">
-      <div
-        ref={scroller}
-        className="account-cards-track"
-        onScroll={() => {
-          window.clearTimeout(settleTimer.current);
-          settleTimer.current = window.setTimeout(settle, 140);
-        }}
-        role="group"
-        aria-label={t("account")}
-      >
-        {ordered.map((account) =>
-          account.id === current.id ? (
-            <div
-              key={account.id}
-              className="account-card"
-              id="account-card-current"
-            >
-              {front}
-            </div>
-          ) : (
-            <button
-              key={account.id}
-              type="button"
-              id={`account-card-${account.kind}`}
-              className="account-card is-other"
-              onClick={() => switchTo(account.id)}
-            >
-              <span className="account-card-top">
-                <span className="account-card-name">{name(account)}</span>
-                <span className="account-card-who">{who(account)}</span>
-              </span>
-              <span className="account-card-label">
-                {t("switchToAccount", { name: name(account) })}
-              </span>
-            </button>
-          ),
-        )}
-      </div>
-      {ordered.length > 1 ? (
-        <div className="account-dots" aria-hidden>
-          {ordered.map((account) => (
-            <span
-              key={account.id}
-              className={account.id === current.id ? "is-on" : ""}
-            />
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-const digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
-
-/** Digits that roll into place when an amount changes. */
-export function Odometer({ text }: { text: string }) {
-  return (
-    <span className="odometer">
-      <span className="visually-hidden">{text}</span>
-      <span className="odometer-digits" aria-hidden>
-        {[...text].map((char, i) =>
-          /\d/.test(char) ? (
-            <span key={i} className="odometer-digit">
-              <span style={{ transform: `translateY(-${Number(char) * 10}%)` }}>
-                {digits.map((digit) => (
-                  <span key={digit}>{digit}</span>
-                ))}
-              </span>
-            </span>
-          ) : (
-            <span key={i}>{char}</span>
-          ),
-        )}
-      </span>
-    </span>
   );
 }
 
