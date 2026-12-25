@@ -22,23 +22,24 @@ const slide = 560;
  * so every card shows real figures before it is opened.
  */
 function useAccountSnapshot(account: Account) {
-  const header = { "x-account-id": account.id };
+  const { current } = useAccounts();
+  // The open account's figures are the ones every screen already reads, so
+  // its card shares their cache instead of asking again.
+  const open = account.id === current.id;
+  const header: Record<string, string> = open
+    ? {}
+    : { "x-account-id": account.id };
   const settings = useQuery({
-    queryKey: ["account-card", account.id, "settings"],
+    queryKey: open ? ["settings"] : ["account-card", account.id, "settings"],
     queryFn: async () => getMessage("settings", SettingsSchema, header),
   });
   const timezone = settings.data?.timezone ?? "UTC";
   const currency = settings.data?.defaultCurrency ?? "EUR";
   const now = currentPeriod(timezone);
   const daily = useQuery({
-    queryKey: [
-      "account-card",
-      account.id,
-      "daily",
-      now.year,
-      now.month,
-      currency,
-    ],
+    queryKey: open
+      ? ["report", "daily", now.year, now.month, "", currency]
+      : ["account-card", account.id, "daily", now.year, now.month, currency],
     enabled: Boolean(settings.data),
     queryFn: () =>
       getMessage(
