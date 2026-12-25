@@ -20,6 +20,7 @@ import { MemoryRouter } from "react-router";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 
 import { TransactionDetail } from "../apps/web/src/features/transaction-detail.js";
+import { consolidate } from "../apps/web/src/features/transaction-feed.js";
 import { TransactionSheet } from "../apps/web/src/features/transaction-sheet.js";
 import {
   AccountContext,
@@ -43,9 +44,10 @@ import {
   typedAmount,
 } from "../apps/web/src/shared/money.js";
 import {
+  BudgetRing,
+  DailySpend,
   ForecastChart,
   PaceChart,
-  YearBars,
 } from "../apps/web/src/ui/charts.js";
 import {
   ProgressBar,
@@ -61,7 +63,19 @@ import {
   ToastProvider,
   useToast,
 } from "../apps/web/src/ui/overlays.js";
+import { MonthBars } from "../apps/web/src/ui/report-charts.js";
+import {
+  effectiveScheme,
+  lowestContrast,
+  rolesFor,
+} from "../apps/web/src/ui/scheme.js";
 import * as p from "../packages/contracts/src/finance/v1/finance_pb.js";
+import {
+  colorSchemes,
+  isColorScheme,
+  schemeNeutrals,
+  schemeVibrancies,
+} from "../packages/domain/src/appearance.js";
 import {
   builtinAppearance,
   categoryPalette,
@@ -131,6 +145,11 @@ const server = setupServer(
       ),
     ),
   ),
+  http.get("/api/v1/reports/daily", () =>
+    HttpResponse.json(
+      toJson(p.ReportResponseSchema, create(p.ReportResponseSchema, {})),
+    ),
+  ),
   http.post("/api/v1/transactions", async ({ request: req }) => {
     const body = await req.json();
     posted.push(body);
@@ -193,21 +212,22 @@ function Providers({ children }: { children: ReactNode }) {
   );
 }
 
-it("adds a transaction from the sheet: amount first, one category list, then a check mark", async () => {
+it("adds a transaction from the sheet: amount first, one category list, then the add button", async () => {
   const onClose = vi.fn();
   render(
     <Providers>
       <TransactionSheet open onClose={onClose} />
     </Providers>,
   );
-  const save = screen.getByRole("button", { name: "Add" });
-  // Nothing typed yet, so the check mark is grey and does nothing.
+  const save = screen.getByRole("button", { name: "Enter an amount" });
+  // Nothing typed yet, so the add button is grey and does nothing.
   expect(save).toBeDisabled();
   const amount = screen.getByLabelText("Amount");
   await waitFor(() => expect(amount).toHaveFocus());
   fireEvent.change(amount, { target: { value: "45,90" } });
-  // No category is guessed, so the check mark waits for one.
+  // No category is guessed, so the button waits for one and says so.
   expect(save).toBeDisabled();
+  expect(save).toHaveTextContent("Choose a category");
   const category = screen.getByLabelText<HTMLSelectElement>("Category");
   await waitFor(() => expect(category.options.length).toBeGreaterThan(1));
   // Only expense categories, since Expense is chosen above.
@@ -247,20 +267,20 @@ it("says how much a category's budget has left after this amount", async () => {
   fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "5" },
   });
-  expect(
-    await screen.findByText("Groceries will have €15.00 left this month."),
-  ).toBeVisible();
+  expect(await screen.findByText("Left after this")).toBeVisible();
+  expect(screen.getByText("€15.00")).toBeVisible();
+  expect(screen.getByText("Budget €100.00")).toBeVisible();
   fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "25" },
   });
-  expect(
-    await screen.findByText("Groceries will be €5.00 over this month."),
-  ).toBeVisible();
+  expect(await screen.findByText("Over after this")).toBeVisible();
+  expect(screen.getByText("€5.00")).toBeVisible();
+  expect(screen.getByText("This takes Groceries over budget.")).toBeVisible();
   fireEvent.change(screen.getByLabelText("Amount"), {
     target: { value: "4x" },
   });
   expect(await screen.findByRole("alert")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+  expect(document.getElementById("transaction-form-create")).toBeDisabled();
 });
 
 it("reads amounts the way people type them, in either decimal style", () => {
@@ -573,7 +593,7 @@ it("draws loading skeletons in the shape of the content, announced once", () => 
     expect(block).toHaveAttribute("aria-hidden", "true");
 });
 
-it("draws the three charts as labelled images, whatever the amounts", () => {
+it("draws the charts as labelled images, whatever the amounts", () => {
   const format = (value: number) => String(Math.round(value));
   render(
     <>
@@ -599,13 +619,29 @@ it("draws the three charts as labelled images, whatever the amounts", () => {
         format={format}
         labels={{ base: "Without", plan: "New Car" }}
       />
-      <YearBars
+      <MonthBars
         label="Each month of 2027"
         months={"JFMAMJJASOND".split("")}
         income={Array.from({ length: 12 }, () => 8200)}
         expenses={Array.from({ length: 12 }, () => 9_999_999)}
-        actual={Array.from({ length: 12 }, (_, i) => i < 3)}
+        selected={2}
+        onSelect={() => undefined}
+        describe={(i) => `Month ${i + 1}`}
         format={format}
+      />
+      <DailySpend
+        label="Each day of December"
+        values={[0, 1500, 32, 0, 280]}
+        peakLabel="1.5K"
+        selected={4}
+      />
+      <BudgetRing
+        label="Budgets used"
+        total={6000}
+        parts={[
+          { key: "a", value: 1500, color: "var(--cat-brown)" },
+          { key: "b", value: 9_999_999, color: "var(--cat-orange)" },
+        ]}
       />
     </>,
   );
@@ -617,8 +653,16 @@ it("draws the three charts as labelled images, whatever the amounts", () => {
   ).toHaveTextContent("New Car");
   const bars = screen.getByRole("img", { name: "Each month of 2027" });
   // Very large amounts scale the axis rather than breaking the drawing.
-  for (const rect of bars.querySelectorAll("rect"))
-    expect(Number(rect.getAttribute("height"))).toBeLessThanOrEqual(150);
+  for (const bar of bars.querySelectorAll<HTMLElement>(".is-spent"))
+    expect(parseFloat(bar.style.height)).toBeLessThanOrEqual(100);
+  expect(screen.getByRole("button", { name: "Month 3" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(
+    screen.getByRole("img", { name: "Each day of December" }),
+  ).toHaveTextContent("1.5K");
+  expect(screen.getByRole("img", { name: "Budgets used" })).toBeVisible();
 });
 
 it("shows a saved transaction as a ledger entry: classification changes, the rest is permanent", async () => {
@@ -693,4 +737,53 @@ it("shows a saved transaction as a ledger entry: classification changes, the res
   await waitFor(() =>
     expect(reversed).toEqual([{ transactions: [{ id: "t1", version: 3 }] }]),
   );
+});
+
+it("works out every colour scheme with readable text in light and dark", () => {
+  for (const scheme of colorSchemes)
+    expect(lowestContrast(rolesFor(scheme)), scheme).toBeGreaterThanOrEqual(5);
+  for (const neutral of schemeNeutrals)
+    for (const vibrancy of schemeVibrancies)
+      for (let hue = 0; hue < 360; hue += 15) {
+        const scheme = `custom:${neutral}:${hue}:${vibrancy}`;
+        expect(isColorScheme(scheme)).toBe(true);
+        expect(lowestContrast(rolesFor(scheme)), scheme).toBeGreaterThanOrEqual(
+          4.9,
+        );
+      }
+  expect(isColorScheme("custom:zinc:360:vivid")).toBe(false);
+  expect(isColorScheme("purple")).toBe(false);
+  // Households start in their own colours unless a person keeps theirs.
+  expect(
+    effectiveScheme({
+      personal: "navy-gold",
+      account: "",
+      accountKind: "household",
+      sameEverywhere: false,
+    }),
+  ).toBe("slate-pink");
+  expect(
+    effectiveScheme({
+      personal: "navy-gold",
+      account: "stone-teal",
+      accountKind: "household",
+      sameEverywhere: true,
+    }),
+  ).toBe("navy-gold");
+});
+
+it("shows a reversed transaction once, struck through", () => {
+  const original = create(p.TransactionSchema, {
+    id: "a",
+    reversedByTransactionId: "b",
+  });
+  const reversal = create(p.TransactionSchema, {
+    id: "b",
+    reversesTransactionId: "a",
+  });
+  const other = create(p.TransactionSchema, { id: "c" });
+  expect(consolidate([reversal, original, other]).map((t) => t.id)).toEqual([
+    "a",
+    "c",
+  ]);
 });

@@ -4,7 +4,16 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- New look across the app, replacing the previous design. Colour follows a 60:30:10 split: zinc neutrals and frosted glass, a near-black structure colour for headers, text, bars and chart lines, and purple for what you act on. Each main screen opens with a deep hero header: Summary with swipeable account cards (what is left to spend, with rolling digits), Transactions with each day's spending as a curve and the days to jump to, Budgets with a ring of every category around what is left, Plan with the year's forecast and what-ifs as cards, and Reports with year pills. The tab bar shows symbols with the current place as a purple pill; on wide screens a frosted sidebar with the account cards replaces it. Manrope and Barlow are self-hosted.
+- The add sheet names the account the entry goes into (and can switch it, keeping what was typed), slides between Expense and Income, and shows what the entry does to its budget as one bar with today's even pace, plus a plain verdict, or to the month's money in and savings rate for income. The category field shows the category's symbol, and Add Expense to Personal sits at the bottom.
+- Reports has four charts: money in and spent per month (tap a month; switch to a table), where it went with each category's change from the same months a year before, the savings rate by month against the year's average, and the chosen month day by day as a calendar.
+- A reversed transaction shows once in every list: the original, struck through and marked Reversed, with the reversal's date and reason when opened. Both entries stay in the ledger and the API.
+
 ### Added
+
+- Colour schemes. Six tested schemes (Zinc Purple, Slate Indigo, Navy Blurple, Navy Gold, Slate Pink, Stone Teal) or a custom one from a neutral family, an accent hue and a vibrancy, each previewed in light and dark with its lowest text contrast (always at least 5:1). Households have their own colours (Slate Pink to start), so switching account also switches colour unless you keep yours everywhere. API: `colorScheme` and `sameColorsEverywhere` in `/preferences`, and `colorScheme` in an account's `/settings`. Migration `0008_color_schemes`.
 
 - Accounts. Every person gets a private personal account, and people can share one household account, with its own data, by inviting each other in the app. Every household member has the same rights. An account switcher sits in the sidebar and in the phone's More sheet, and pages name the open account once you have more than one. Settings › Accounts manages the household, invites and deleting your account. Assistant connections are made for one chosen account. Settings belong to the account, except language, which is personal.
 - The account is mandatory on every database connection: finance data is reachable only through an account connection opened with a membership the directory checked, every statement it runs is limited to that account, and finance tables key and reference rows by account. Lint, statement, schema and two-engine isolation tests enforce it.

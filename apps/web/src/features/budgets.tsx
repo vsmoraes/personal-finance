@@ -29,6 +29,7 @@ import {
   usePeriod,
 } from "../shared/period.tsx";
 import { ErrorNotice } from "../shared/ui.tsx";
+import { BudgetRing } from "../ui/charts.tsx";
 import {
   Button,
   Card,
@@ -105,7 +106,7 @@ export function BudgetRow({
           <ProgressBar
             used={Number(spent)}
             limit={Number(budget)}
-            color={categoryColor(category)}
+            color="var(--brand)"
             label={t("budgetUsed", {
               percent: Math.round(budgetShare(spent, budget)),
             })}
@@ -252,6 +253,8 @@ export function Budgets() {
   return (
     <Page
       id="page-budgets"
+      hero
+      overlap={budgeted.length > 0}
       title={t("budgets")}
       titleControl={
         <PeriodTitle
@@ -352,57 +355,57 @@ export function Budgets() {
                 : undefined
             }
           >
-            <Card id="budgets-remaining">
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "baseline",
-                  gap: 8,
-                  flexWrap: "wrap",
-                }}
+            <Card id="budgets-remaining" className="ring-card glass-strong">
+              <BudgetRing
+                label={t("budgetUsed", {
+                  percent: Math.round(budgetShare(totalSpent, totalBudget)),
+                })}
+                total={Number(totalBudget)}
+                parts={budgeted.map(({ row, category }) => ({
+                  key: row.key,
+                  value: Number((row.budget ?? 0n) - (row.variance ?? 0n)),
+                  color: categoryColor(category),
+                }))}
               >
-                <span
-                  className="money t-title1"
-                  style={{ fontWeight: 700 }}
-                  id="budgets-spent"
-                >
-                  {money(totalSpent)}
+                <span className="t-footnote secondary">
+                  {left < 0n ? t("over") : t("left")}
                 </span>
-                <span className="t-body secondary" id="budgets-total">
+                <span
+                  className={`money ring-amount ${left < 0n ? "is-alert" : ""}`}
+                  id="budgets-left"
+                >
+                  {money(left < 0n ? -left : left)}
+                </span>
+                <span className="t-footnote secondary" id="budgets-total">
                   {t("ofAmount", { amount: money(totalBudget) })}
                 </span>
-              </div>
-              <div style={{ margin: "14px 0 10px" }}>
-                <ProgressBar
-                  thick
-                  used={Number(totalSpent)}
-                  limit={Number(totalBudget)}
-                  color="var(--label)"
-                  label={t("budgetUsed", {
-                    percent: Math.round(budgetShare(totalSpent, totalBudget)),
-                  })}
-                />
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: 12,
-                }}
-              >
-                <span
-                  className={`t-subhead ${left < 0n ? "is-alert" : ""}`}
-                  style={{ fontWeight: 600 }}
-                >
-                  {left < 0n
-                    ? t("moneyOver", { amount: money(-left) })
-                    : t("moneyLeft", { amount: money(left) })}
-                </span>
+              </BudgetRing>
+              <div className="ring-notes">
                 {daysLeft > 0 ? (
-                  <span className="t-subhead secondary">
-                    {t("daysToGo", { count: daysLeft })}
-                  </span>
+                  <strong>{t("daysToGo", { count: daysLeft })}</strong>
                 ) : null}
+                <span className="t-footnote secondary" id="budgets-spent">
+                  {left > 0n && daysLeft > 0
+                    ? t("perDayLeft", {
+                        amount: money(left / BigInt(daysLeft)),
+                        count: daysLeft,
+                      })
+                    : t("spentOfBudget", {
+                        spent: money(totalSpent),
+                        budget: money(totalBudget),
+                      })}
+                </span>
+                {budgeted
+                  .filter(({ row }) => (row.variance ?? 0n) < 0n)
+                  .slice(0, 2)
+                  .map(({ row, category }) => (
+                    <span key={row.key} className="ring-over">
+                      <i aria-hidden />
+                      {t("categoryIsOver", {
+                        category: categoryName(category, t),
+                      })}
+                    </span>
+                  ))}
               </div>
             </Card>
           </Section>

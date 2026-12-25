@@ -7,6 +7,7 @@ import {
   FinanceResponseSchema,
   TransactionType,
 } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
+import { dateString } from "../../../../packages/domain/src/finance.ts";
 import {
   accountUrl,
   categoryName,
@@ -16,9 +17,21 @@ import {
 } from "../shared/api.ts";
 import { CategoryTile } from "../shared/category-icons.tsx";
 import { FieldRow } from "../shared/forms.tsx";
-import { normalizeAmount, parseTyped, useMoney } from "../shared/money.tsx";
-import { currentPeriod, periodRange, usePeriod } from "../shared/period.tsx";
+import {
+  normalizeAmount,
+  parseTyped,
+  toMajor,
+  useCompact,
+  useMoney,
+} from "../shared/money.tsx";
+import {
+  currentPeriod,
+  periodLabel,
+  periodRange,
+  usePeriod,
+} from "../shared/period.tsx";
 import { ErrorNotice } from "../shared/ui.tsx";
+import { DailySpend } from "../ui/charts.tsx";
 import {
   Button,
   Card,
@@ -32,8 +45,9 @@ import {
   SkeletonList,
 } from "../ui/components.tsx";
 import { Menu, Sheet } from "../ui/overlays.tsx";
+import { todayIn, useReport } from "./month.ts";
 import { AccountButton, PeriodTitle, useEntry } from "./shell.tsx";
-import { TransactionDays } from "./transaction-feed.tsx";
+import { consolidate, TransactionDays } from "./transaction-feed.tsx";
 
 type Filters = Record<string, string>;
 const filterKeys = [
@@ -48,8 +62,9 @@ const filterKeys = [
 const pageSize = 50;
 
 export function Transactions() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const settings = useSettings().data;
+  const compact = useCompact(settings?.defaultCurrency ?? "EUR");
   const currency = settings?.defaultCurrency ?? "EUR";
   const money = useMoney(currency);
   const { openTransaction } = useEntry();
@@ -57,6 +72,7 @@ export function Transactions() {
   const today = currentPeriod(settings?.timezone);
   const [period, setPeriod] = usePeriod(today);
   const [filtering, setFiltering] = useState(false);
+  const [day, setDay] = useState<string>();
   const filters: Filters = Object.fromEntries(
     filterKeys.flatMap((key) => {
       const value = params.get(key);
@@ -128,9 +144,73 @@ export function Transactions() {
   const filtered = Object.keys(filters).some(
     (key) => !["sort", "descending"].includes(key),
   );
+  const daily = useReport("daily", period, period.month > 0);
+  const isMonth = period.month > 0;
+  const dayValues = (daily.data?.rows ?? [])
+    .slice(
+      0,
+      isMonth && period.year === today.year && period.month === today.month
+        ? todayIn(settings?.timezone)
+        : undefined,
+    )
+    .map((row) => toMajor(row.expenses, currency));
+  const peak = Math.max(...dayValues, 0);
+  const days = consolidate(rows).reduce<Record<string, number>>((all, row) => {
+    const key = dateString(row.date);
+    all[key] = (all[key] ?? 0) + 1;
+    return all;
+  }, {});
+  const monthKey = `${period.year}-${String(period.month).padStart(2, "0")}`;
+  // Up to today in the current month; every day in a past month.
+  const stripDays =
+    period.year === today.year && period.month === today.month
+      ? todayIn(settings?.timezone)
+      : new Date(Date.UTC(period.year, period.month, 0)).getUTCDate();
+  const goToDay = (key: string) => {
+    setDay(key);
+    document
+      .getElementById(`day-${key}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const hero = (
+    <>
+      <div className="hero-figures" id="transactions-summary">
+        <div id="transactions-total-expenses">
+          <span className="label">{t("spent")}</span>
+          <span className="money">{money(primary?.expenses ?? 0n)}</span>
+        </div>
+        <div className="is-end" id="transactions-total-income">
+          <span className="label">{t("moneyIn")}</span>
+          <span className="money">{money(primary?.income ?? 0n)}</span>
+        </div>
+      </div>
+      {isMonth && dayValues.some((v) => v > 0) ? (
+        <DailySpend
+          label={t("dailySpendLabel", {
+            month: periodLabel(period, i18n.language),
+          })}
+          values={dayValues}
+          selected={day ? Number(day.slice(8)) - 1 : undefined}
+          peakLabel={compact(peak)}
+        />
+      ) : null}
+      {primary ? (
+        <p className="t-footnote secondary" id="transactions-total-net">
+          {t(primary.netSavings < 0n ? "netOut" : "netIn", {
+            amount: money(
+              primary.netSavings < 0n
+                ? -primary.netSavings
+                : primary.netSavings,
+            ),
+          })}
+        </p>
+      ) : null}
+    </>
+  );
   return (
     <Page
       id="page-transactions"
+      hero={hero}
       title={t("transactions")}
       titleControl={
         <PeriodTitle
@@ -182,6 +262,33 @@ export function Transactions() {
         </>
       }
     >
+      {isMonth && Object.keys(days).length ? (
+        <div className="day-strip" role="group" aria-label={t("jumpToDay")}>
+          {Array.from({ length: stripDays }, (_, i) => {
+            const key = `${monthKey}-${String(i + 1).padStart(2, "0")}`;
+            const count = days[key] ?? 0;
+            const weekday = new Intl.DateTimeFormat(i18n.language, {
+              weekday: "short",
+              timeZone: "UTC",
+            }).format(new Date(`${key}T12:00:00Z`));
+            return (
+              <button
+                key={key}
+                type="button"
+                className="day-pill glass"
+                aria-pressed={day === key}
+                disabled={!count}
+                onClick={() => goToDay(key)}
+                aria-label={`${weekday} ${i + 1}: ${t("transactionCount", { count })}`}
+              >
+                <span>{weekday}</span>
+                <strong>{i + 1}</strong>
+                <i aria-hidden className={count ? "is-on" : ""} />
+              </button>
+            );
+          }).reverse()}
+        </div>
+      ) : null}
       <div className="page-stack" style={{ gap: 12 }}>
         <SearchField
           id="transaction-filter-search"
@@ -219,34 +326,6 @@ export function Transactions() {
           </button>
         </div>
       </div>
-      {primary && rows.length > 0 ? (
-        <Card id="transactions-summary">
-          <div className="figure-grid">
-            <div className="figure" id="transactions-total-income">
-              <span className="t-subhead secondary">{t("moneyIn")}</span>
-              <span className="money">{money(primary.income)}</span>
-            </div>
-            <div className="figure" id="transactions-total-expenses">
-              <span className="t-subhead secondary">{t("spent")}</span>
-              <span className="money">{money(primary.expenses)}</span>
-            </div>
-          </div>
-          <p
-            className="t-footnote secondary"
-            id="transactions-total-net"
-            style={{ marginTop: 10 }}
-          >
-            {t(primary.netSavings < 0n ? "netOut" : "netIn", {
-              amount: money(
-                primary.netSavings < 0n
-                  ? -primary.netSavings
-                  : primary.netSavings,
-              ),
-            })}{" "}
-            · {t("transactionCount", { count: primary.count })}
-          </p>
-        </Card>
-      ) : null}
       {list.error ? (
         <ErrorNotice error={list.error} onRetry={() => void list.refetch()} />
       ) : list.isPending ? (

@@ -1,8 +1,9 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 
 /**
- * Charts answer one question each, say what they are in words, and are drawn
- * in the label colour. Colour only appears when it carries meaning.
+ * Charts answer one question each and say what they are in words. Lines and
+ * bars are drawn in the structure colour; the accent marks the point that
+ * matters (today, the chosen month). Red only means a loss or going over.
  */
 const W = 338;
 
@@ -119,7 +120,7 @@ export function PaceChart({
             cx={todayX}
             cy={todayY}
             r="5"
-            fill="var(--label)"
+            fill="var(--accent)"
             stroke="var(--surface)"
             strokeWidth="2.5"
           />
@@ -237,8 +238,8 @@ export function ForecastChart({
         cx={x(main.length - 1)}
         cy={y(endMain)}
         r="5"
-        fill="var(--label)"
-        stroke="var(--surface)"
+        fill="var(--accent)"
+        stroke="var(--on-hero)"
         strokeWidth="2.5"
       />
       <text
@@ -276,153 +277,161 @@ export function ForecastChart({
   );
 }
 
-/** Money in and spending for each month, in two shades of the label colour. */
-export function YearBars({
+/**
+ * Spending on each day of a month as a soft curve, in the structure colour.
+ * The biggest day is named, and the chosen day gets an accent dot.
+ */
+export function DailySpend({
   label,
-  months,
-  income,
-  expenses,
-  actual,
-  format,
+  values,
+  selected,
+  peakLabel,
 }: {
   label: string;
-  months: string[];
-  income: number[];
-  expenses: number[];
-  /** False for forecast months, drawn lighter. */
-  actual: boolean[];
-  format: (value: number) => string;
+  /** Spending for each day so far (index 0 = day 1). */
+  values: number[];
+  /** Index of the chosen day, if any. */
+  selected?: number | undefined;
+  /** Text for the biggest day, such as its amount. */
+  peakLabel?: string;
 }) {
-  const max = niceMax(Math.max(...income, ...expenses, 1));
-  // Reversals can leave a month below zero; bars start at zero regardless.
-  const y = (v: number) => +(120 - (Math.max(0, v) / max) * 110).toFixed(1);
-  const step = 306 / months.length;
+  const fillId = useId();
+  const width = 338;
+  const height = 92;
+  const days = Math.max(values.length, 2);
+  const max = Math.max(...values, 1);
+  const x = (i: number) => +((i / (days - 1)) * width).toFixed(1);
+  const y = (v: number) => +(height - 6 - (v / max) * (height - 26)).toFixed(1);
+  const points = values.map((v, i) => [x(i), y(v)] as const);
+  // A smooth path through the points (Catmull-Rom as cubic Béziers).
+  const line = points
+    .map(([px, py], i) => {
+      if (i === 0) return `M${px} ${py}`;
+      const [x0, y0] = points[i - 2] ?? points[i - 1] ?? [px, py];
+      const [x1, y1] = points[i - 1] ?? [px, py];
+      const [x3, y3] = points[i + 1] ?? [px, py];
+      const c1x = x1 + (px - x0) / 6;
+      const c1y = Math.min(height - 6, y1 + (py - y0) / 6);
+      const c2x = px - (x3 - x1) / 6;
+      const c2y = Math.min(height - 6, py - (y3 - y1) / 6);
+      return `C${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${px} ${py}`;
+    })
+    .join(" ");
+  const peak = values.indexOf(max);
+  const last = points.at(-1);
+  const chosen = selected !== undefined ? points[selected] : undefined;
   return (
     <svg
-      className="chart"
+      className="chart is-daily"
       role="img"
       aria-label={label}
-      viewBox={`0 0 ${W} 150`}
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
     >
-      {[0, max / 2, max].map((value) => (
-        <g key={value}>
-          <line
-            x1="0"
-            x2="306"
-            y1={y(value)}
-            y2={y(value)}
-            stroke="var(--separator)"
-            strokeWidth="0.6"
+      <defs>
+        <linearGradient id={fillId} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="var(--label)" stopOpacity="0.32" />
+          <stop offset="1" stopColor="var(--label)" stopOpacity="0.04" />
+        </linearGradient>
+      </defs>
+      {points.length > 1 && last ? (
+        <>
+          <path
+            d={`${line} L${last[0]} ${height} L0 ${height} Z`}
+            fill={`url(#${fillId})`}
           />
-          <text x="312" y={y(value) + 4}>
-            {format(value)}
-          </text>
-        </g>
-      ))}
-      {months.map((month, i) => {
-        const gx = 4 + i * step;
-        const opacity = actual[i] ? 1 : 0.45;
-        return (
-          <g key={i} opacity={opacity}>
-            <rect
-              x={gx}
-              y={y(income[i] ?? 0)}
-              width="9"
-              height={120 - y(income[i] ?? 0)}
-              rx="3"
-              fill="var(--label-tertiary)"
-            />
-            <rect
-              x={gx + 11}
-              y={y(expenses[i] ?? 0)}
-              width="9"
-              height={120 - y(expenses[i] ?? 0)}
-              rx="3"
-              fill="var(--label)"
-            />
-            <text x={gx + 10} y="142" textAnchor="middle">
-              {month}
-            </text>
-          </g>
-        );
-      })}
+          <path
+            d={line}
+            fill="none"
+            stroke="var(--label)"
+            strokeWidth="2"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </>
+      ) : null}
+      {peakLabel && max > 0 && points[peak] ? (
+        <text
+          x={Math.min(Math.max(points[peak][0], 4), width - 4)}
+          y="10"
+          textAnchor={points[peak][0] > width * 0.7 ? "end" : "start"}
+          style={{ fill: "var(--label)", fontSize: 11 }}
+        >
+          ↑ {peakLabel}
+        </text>
+      ) : null}
+      {chosen ? (
+        <circle
+          cx={chosen[0]}
+          cy={chosen[1]}
+          r="5"
+          fill="var(--accent)"
+          stroke="var(--on-hero)"
+          strokeWidth="2"
+        />
+      ) : null}
     </svg>
   );
 }
 
 /**
- * Net saved each month: bars above zero in the label colour, below zero in
- * red, so a month that lost money is visible at a glance.
+ * A month's budgets as one ring: each category's spending as an arc in its
+ * colour, the rest of the budget as an empty track, in budget order.
  */
-export function NetBars({
+export function BudgetRing({
   label,
-  months,
-  values,
-  actual,
-  format,
+  parts,
+  total,
+  children,
 }: {
   label: string;
-  months: string[];
-  values: number[];
-  actual: boolean[];
-  format: (value: number) => string;
+  parts: { key: string; value: number; color: string }[];
+  /** The whole budget; arcs past it are not drawn. */
+  total: number;
+  children?: ReactNode;
 }) {
-  const top = niceMax(Math.max(...values, 1));
-  const lowest = Math.min(...values, 0);
-  const bottom = lowest < 0 ? niceMax(-lowest) : 0;
-  const span = top + bottom || 1;
-  const zero = 10 + (top / span) * 110;
-  const y = (v: number) => +(zero - (v / span) * 110).toFixed(1);
-  const step = 306 / months.length;
-  const ticks = [top, 0, ...(bottom ? [-bottom] : [])];
+  const size = 132;
+  const stroke = 14;
+  const r = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * r;
+  const gap = 2.5;
+  const spentTotal = parts.reduce((sum, part) => sum + part.value, 0);
+  const scale = Math.max(total, spentTotal, 1);
+  const shown = parts.filter((part) => part.value > 0);
+  const lengths = shown.map((part) => (part.value / scale) * circumference);
+  const starts = lengths.map((_, i) =>
+    lengths.slice(0, i).reduce((sum, length) => sum + length, 0),
+  );
   return (
-    <svg
-      className="chart"
-      role="img"
-      aria-label={label}
-      viewBox={`0 0 ${W} 150`}
-    >
-      {ticks.map((value) => (
-        <g key={value}>
-          <line
-            x1="0"
-            x2="306"
-            y1={y(value)}
-            y2={y(value)}
-            stroke={value === 0 ? "var(--label-tertiary)" : "var(--separator)"}
-            strokeWidth={value === 0 ? 0.8 : 0.6}
-          />
-          <text x="312" y={y(value) + 4}>
-            {format(value)}
-          </text>
-        </g>
-      ))}
-      {values.map((value, i) => {
-        const x = 6 + i * step;
-        const height = Math.abs(y(value) - zero);
-        return (
-          <rect
-            key={i}
-            x={x}
-            y={value >= 0 ? y(value) : zero}
-            width={Math.max(6, step - 10)}
-            height={Math.max(height, value ? 1.5 : 0)}
-            rx="3"
-            opacity={actual[i] ? 1 : 0.45}
-            fill={value < 0 ? "var(--alert)" : "var(--label)"}
-          />
-        );
-      })}
-      {months.map((month, i) => (
-        <text
-          key={i}
-          x={6 + i * step + (step - 10) / 2}
-          y="146"
-          textAnchor="middle"
-        >
-          {month}
-        </text>
-      ))}
-    </svg>
+    <div className="ring" role="img" aria-label={label}>
+      <svg viewBox={`0 0 ${size} ${size}`} aria-hidden>
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke="var(--line)"
+          strokeWidth={stroke}
+        />
+        {shown.map((part, i) => {
+          const dash = Math.max(0.5, (lengths[i] ?? 0) - gap);
+          return (
+            <circle
+              key={part.key}
+              cx={size / 2}
+              cy={size / 2}
+              r={r}
+              fill="none"
+              stroke={part.color}
+              strokeWidth={stroke}
+              strokeDasharray={`${dash} ${circumference - dash}`}
+              strokeDashoffset={-(starts[i] ?? 0)}
+              transform={`rotate(-90 ${size / 2} ${size / 2})`}
+            />
+          );
+        })}
+      </svg>
+      <div className="ring-center">{children}</div>
+    </div>
   );
 }

@@ -109,7 +109,7 @@ export function ButtonLink({
   );
 }
 
-/** A round button for one symbol. Glass in bars; green only for add and confirm. */
+/** A round button for one symbol. Glass in bars; the accent only for add and confirm. */
 export function IconButton({
   icon,
   label,
@@ -122,7 +122,7 @@ export function IconButton({
 }: {
   icon: SymbolName;
   label: string;
-  variant?: "glass" | "green" | "plain";
+  variant?: "glass" | "accent" | "plain";
   big?: boolean;
   weight?: number;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -132,18 +132,22 @@ export function IconButton({
       type={type}
       aria-label={label}
       title={label}
-      className={`icon-button ${variant === "glass" ? "glass" : variant === "green" ? "is-green" : ""} ${big ? "is-big" : ""} ${className}`}
+      className={`icon-button ${variant === "glass" ? "glass" : variant === "accent" ? "is-accent" : ""} ${big ? "is-big" : ""} ${className}`}
     >
       <Icon
         name={icon}
         size={big ? 26 : 22}
-        weight={weight ?? (variant === "green" ? 2.5 : 2)}
+        weight={weight ?? (variant === "accent" ? 2.5 : 2)}
       />
     </button>
   );
 }
 
-/** Every screen opens with a large title; tools sit on glass at the top right. */
+/**
+ * Every screen opens with a title. The five main screens put it in the hero:
+ * a deep header with the screen's headline figure or chart, which the first
+ * card can overlap. Other screens use a plain title on the page.
+ */
 export function Page({
   id,
   title,
@@ -151,6 +155,9 @@ export function Page({
   titleControl,
   toolbar,
   back,
+  hero,
+  overlap = false,
+  wide = false,
   children,
 }: {
   id?: string;
@@ -160,30 +167,47 @@ export function Page({
   titleControl?: ReactNode;
   toolbar?: ReactNode;
   back?: { to: string; label: string };
+  /** Shows the deep header; anything given is drawn inside it. */
+  hero?: ReactNode;
+  /** The first card sits over the bottom of the hero. */
+  overlap?: boolean;
+  /** Lets cards sit side by side on wide screens. */
+  wide?: boolean;
   children: ReactNode;
 }) {
+  const isHero = hero !== undefined;
   return (
-    <div className="page" {...(id ? { id } : {})}>
-      <header className="page-header">
-        {back ? (
-          <Link
-            to={back.to}
-            className="icon-button glass page-back"
-            aria-label={back.label}
-            title={back.label}
-          >
-            <Icon name="chevronLeft" weight={2.2} />
-          </Link>
-        ) : null}
-        <div className="page-header-text">
-          {titleControl ?? <h1 className="t-large-title">{title}</h1>}
-          {subtitle ? (
-            <div className="t-subhead page-subtitle">{subtitle}</div>
+    <div
+      className={`page ${isHero ? "has-hero" : ""} ${wide ? "is-wide" : ""}`}
+      {...(id ? { id } : {})}
+    >
+      <header className={`page-header ${isHero ? "is-hero" : ""}`}>
+        <div className="page-header-top">
+          {back ? (
+            <Link
+              to={back.to}
+              className="icon-button glass page-back"
+              aria-label={back.label}
+              title={back.label}
+            >
+              <Icon name="chevronLeft" weight={2.2} />
+            </Link>
           ) : null}
+          <div className="page-header-text">
+            {titleControl ?? <h1 className="t-large-title">{title}</h1>}
+            {subtitle ? (
+              <div className="t-subhead page-subtitle">{subtitle}</div>
+            ) : null}
+          </div>
+          {toolbar ? <div className="page-toolbar">{toolbar}</div> : null}
         </div>
-        {toolbar ? <div className="page-toolbar">{toolbar}</div> : null}
+        {isHero && hero !== true && hero !== null ? (
+          <div className="hero-body">{hero}</div>
+        ) : null}
       </header>
-      <div className="page-stack">{children}</div>
+      <div className={`page-stack ${overlap ? "is-overlap" : ""}`}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -408,7 +432,7 @@ export function Segmented<T extends string | number>({
   );
 }
 
-/** Turns something on or off right away. Green when on. */
+/** Turns something on or off right away. The accent colour when on. */
 export function Switch({
   id,
   label,

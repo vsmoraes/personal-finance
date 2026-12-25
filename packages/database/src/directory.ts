@@ -19,6 +19,10 @@ export type AuthUser = {
   theme: string;
   /** A date pattern such as dd/MM/yyyy; empty follows the language. */
   dateFormat: string;
+  /** A colour scheme ID or custom scheme; empty is the default. */
+  colorScheme: string;
+  /** Keep these colours in every account instead of each account's own. */
+  sameColorsEverywhere: boolean;
 };
 export type GoogleProfile = {
   sub: string;
@@ -72,6 +76,8 @@ const toUser = (row: Row): AuthUser => ({
   language: text(row["language"]),
   theme: text(row["theme"]),
   dateFormat: text(row["date_format"]),
+  colorScheme: text(row["color_scheme"]),
+  sameColorsEverywhere: Number(row["same_colors_everywhere"] ?? 0) === 1,
 });
 function constraint(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
@@ -85,7 +91,7 @@ function constraint(error: unknown): boolean {
  */
 export function createDirectory(engine: Engine) {
   const userColumns =
-    "id, display_name, picture_url, email, language, theme, date_format";
+    "id, display_name, picture_url, email, language, theme, date_format, color_scheme, same_colors_everywhere";
   async function one(sql: string, params: Params) {
     const [row] = await engine.all(sql, params);
     return row;
@@ -234,7 +240,7 @@ export function createDirectory(engine: Engine) {
     },
     async sessionUser(token: string): Promise<AuthUser | undefined> {
       const row = await one(
-        "SELECT users.id, users.display_name, users.picture_url, users.email, users.language, users.theme, users.date_format FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?",
+        "SELECT users.id, users.display_name, users.picture_url, users.email, users.language, users.theme, users.date_format, users.color_scheme, users.same_colors_everywhere FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?",
         [hash(token), now()],
       );
       return row ? toUser(row) : undefined;
@@ -247,14 +253,22 @@ export function createDirectory(engine: Engine) {
     /** A person's own language, appearance and date format. */
     async setPreferences(
       userId: string,
-      preferences: { language: string; theme: string; dateFormat: string },
+      preferences: {
+        language: string;
+        theme: string;
+        dateFormat: string;
+        colorScheme: string;
+        sameColorsEverywhere: boolean;
+      },
     ) {
       await engine.run(
-        "UPDATE users SET language = ?, theme = ?, date_format = ? WHERE id = ?",
+        "UPDATE users SET language = ?, theme = ?, date_format = ?, color_scheme = ?, same_colors_everywhere = ? WHERE id = ?",
         [
           preferences.language.slice(0, 16),
           preferences.theme.slice(0, 16),
           preferences.dateFormat.slice(0, 32),
+          preferences.colorScheme.slice(0, 40),
+          preferences.sameColorsEverywhere ? 1 : 0,
           userId,
         ],
       );

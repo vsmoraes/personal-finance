@@ -7,6 +7,7 @@ import type {
   Directory,
   Membership,
 } from "../../../packages/database/src/index.js";
+import { isColorScheme } from "../../../packages/domain/src/appearance.js";
 import { DomainError } from "../../../packages/domain/src/money.js";
 
 /** Requests that work across accounts; every other API call needs one. */
@@ -137,6 +138,8 @@ export function registerAccounts(
         language: person.language,
         theme: person.theme || "system",
         dateFormat: person.dateFormat,
+        colorScheme: person.colorScheme,
+        sameColorsEverywhere: person.sameColorsEverywhere,
       }),
     );
   app.get("/api/v1/preferences", async (request) => preferences(user(request)));
@@ -155,13 +158,16 @@ export function registerAccounts(
       language: input.language || person.language || "en",
       theme: input.theme || person.theme || "system",
       dateFormat: input.dateFormat,
+      colorScheme: input.colorScheme,
+      sameColorsEverywhere: input.sameColorsEverywhere,
     };
     if (
       !["en", "es", "pt-BR"].includes(next.language) ||
       !["system", "light", "dark"].includes(next.theme) ||
       !["", "dd/MM/yyyy", "MM/dd/yyyy", "yyyy-MM-dd", "d MMM yyyy"].includes(
         next.dateFormat,
-      )
+      ) ||
+      !isColorScheme(next.colorScheme)
     )
       throw new DomainError("INVALID_INPUT", 400);
     await directory.setPreferences(person.id, next);

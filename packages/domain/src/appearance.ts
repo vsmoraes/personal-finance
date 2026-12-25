@@ -92,3 +92,38 @@ export function paletteColor(value: string): CategoryColor | undefined {
     (entry) => entry.name === text || entry.hex.toLowerCase() === text,
   )?.name;
 }
+
+/**
+ * Colour schemes. Each is a neutral family plus one accent; the app works
+ * out every colour from these in light and dark. A custom scheme is written
+ * custom:<neutral>:<hue>:<vibrancy>, with the accent hue in degrees.
+ */
+export const colorSchemes = [
+  "zinc-purple",
+  "slate-indigo",
+  "navy-blurple",
+  "navy-gold",
+  "slate-pink",
+  "stone-teal",
+] as const;
+export type ColorSchemeId = (typeof colorSchemes)[number];
+export const schemeNeutrals = ["zinc", "slate", "stone", "navy"] as const;
+export const schemeVibrancies = ["soft", "standard", "vivid"] as const;
+/** What a person gets until they choose, and what a household starts with. */
+export const defaultScheme: ColorSchemeId = "zinc-purple";
+export const defaultHouseholdScheme: ColorSchemeId = "slate-pink";
+
+/** True for an empty value, a scheme ID or a well-formed custom scheme. */
+export function isColorScheme(value: string): boolean {
+  if (value === "" || (colorSchemes as readonly string[]).includes(value))
+    return true;
+  const [kind, neutral, hue, vibrancy, ...rest] = value.split(":");
+  return (
+    kind === "custom" &&
+    rest.length === 0 &&
+    (schemeNeutrals as readonly string[]).includes(neutral ?? "") &&
+    /^\d{1,3}$/.test(hue ?? "") &&
+    Number(hue) < 360 &&
+    (schemeVibrancies as readonly string[]).includes(vibrancy ?? "")
+  );
+}

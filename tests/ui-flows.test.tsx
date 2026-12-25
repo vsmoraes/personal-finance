@@ -268,8 +268,12 @@ it("shows what is left to spend, the pace, and covers an overspent category for 
   show(page(<Summary />));
   // While the month loads, the hero is a skeleton, not a spinner.
   expect(screen.getAllByRole("status")[0]).toHaveAttribute("aria-busy", "true");
-  expect(await screen.findByText("Left to Spend")).toBeVisible();
+  // The account card and the pace card both say what is left.
+  expect((await screen.findAllByText("Left to Spend")).length).toBeGreaterThan(
+    1,
+  );
   expect(byId("summary-left")).toHaveTextContent("330.00");
+  expect(within(byId("account-card-left")).getByText("€330.00")).toBeTruthy();
   expect(
     screen.getByRole("img", {
       name: /Spending this month: €270\.00 of a €600\.00 budget/,
@@ -328,13 +332,13 @@ it("searches, filters and opens transactions, totalling every match", async () =
   );
   await screen.findByText("Shop 999");
   // Totals cover all 56 transactions, though only 50 are loaded.
-  expect(byId("transactions-total-net")).toHaveTextContent("56 transactions");
+  expect(byId("transactions-total-expenses")).toHaveTextContent("€79.84");
   expect(byId("transaction-load-more")).toBeVisible();
   fireEvent.click(byId("transaction-filter-button"));
   choose("transaction-filter-category", "Dining");
   fireEvent.click(await screen.findByRole("button", { name: "Done" }));
   await waitFor(() =>
-    expect(byId("transactions-total-net")).toHaveTextContent("1 transaction"),
+    expect(byId("transactions-total-expenses")).toHaveTextContent("€9.99"),
   );
   expect(byId("transaction-filter-button")).toHaveAccessibleName("1 filter on");
   fireEvent.change(byId("transaction-filter-search"), {
@@ -344,9 +348,7 @@ it("searches, filters and opens transactions, totalling every match", async () =
   fireEvent.click(byId("transaction-clear-filters"));
   await waitFor(
     () =>
-      expect(byId("transactions-total-net")).toHaveTextContent(
-        "56 transactions",
-      ),
+      expect(byId("transactions-total-expenses")).toHaveTextContent("€79.84"),
     { timeout: 3000 },
   );
   fireEvent.click(await screen.findByText("Shop 999"));
@@ -398,15 +400,20 @@ it("adds a transaction, changes its category, and reverses it instead of deletin
   });
   fireEvent.click(within(alert).getByRole("button", { name: "Reverse" }));
   await screen.findByText("Transaction reversed");
-  // Both entries stay in the history and cancel each other out.
+  // Both entries stay in the ledger and cancel each other out, but the list
+  // shows them as one: the original, struck through.
   await waitFor(() =>
-    expect(document.querySelectorAll('[id^="transaction-row-"]')).toHaveLength(
-      2,
-    ),
+    expect(byId("transactions-total-expenses")).toHaveTextContent("€0.00"),
   );
-  expect(await screen.findByText(/Reversal/)).toBeVisible();
-  expect(byId("transactions-total-net")).toHaveTextContent("2 transactions");
-  expect(byId("transactions-total-expenses")).toHaveTextContent("€0.00");
+  const rows = document.querySelectorAll('[id^="transaction-row-"]');
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toHaveClass("is-reversed");
+  expect(rows[0]).toHaveTextContent("Reversed");
+  expect(screen.queryByText(/Reversal/)).toBeNull();
+  const ledger = JSON.parse(
+    (await authenticatedInject({ url: "/api/v1/transactions" })).body,
+  ) as { transactions: unknown[] };
+  expect(ledger.transactions).toHaveLength(2);
 });
 
 it("reports the year: totals, charts, a month table and categories", async () => {
@@ -420,8 +427,12 @@ it("reports the year: totals, charts, a month table and categories", async () =>
     screen.getByRole("img", { name: /Money in and spending for each month/ }),
   ).toBeVisible();
   expect(
-    screen.getByRole("img", { name: /Net saved each month/ }),
+    screen.getByRole("img", { name: /Savings rate by month/ }),
   ).toBeVisible();
+  expect(
+    screen.getByRole("img", { name: /Spending by category: Groceries 100%/ }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("radio", { name: "Table" }));
   const table = screen.getByRole("table");
   const row = within(table).getByRole("row", {
     name: new RegExp(
@@ -488,10 +499,10 @@ it("turns a what-if on and shows the year with and without it", async () => {
   });
   show(page(<PlanPage />, `/plan?year=${next}`));
   const row = await screen.findByText("New Car");
-  const item = row.closest(".row") as HTMLElement;
+  const item = row.closest(".what-if") as HTMLElement;
   expect(await within(item).findByText("−1,200.00")).toBeVisible();
   fireEvent.click(
-    within(item).getByRole("switch", { name: "Include New Car" }),
+    within(item).getByRole("button", { name: "Include New Car" }),
   );
   await waitFor(() =>
     expect(byId("report-forecast-note").textContent).toBe(
@@ -626,10 +637,8 @@ it("shows the sign-in-free shell, the account menu, not-found and recoverable er
     </MemoryRouter>,
   );
   await screen.findByRole("heading", { name: "Summary" });
-  expect(screen.getByRole("link", { name: "Summary" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  expect(byId("nav-link-summary")).toHaveAttribute("aria-current", "page");
+  expect(byId("sidebar-link-summary")).toHaveAttribute("aria-current", "page");
   fireEvent.click(byId("user-profile-button"));
   const menu = screen.getByRole("menu", { name: "Account menu" });
   expect(within(menu).getByText("UI Tester")).toBeVisible();

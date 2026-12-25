@@ -204,6 +204,9 @@ account they open:
 
 - Language.
 - Appearance: System, Light or Dark.
+- Colours: one of six schemes or a custom one (a neutral family, an accent
+  hue and a vibrancy), readable in light and dark.
+- Whether each account shows its own colours (on by default).
 - Date format.
 
 Account settings belong to an account and are shared by everyone in it:
@@ -212,6 +215,7 @@ Account settings belong to an account and are shared by everyone in it:
 - Number format (locale used to write amounts), or the person's language.
 - Timezone.
 - First day of the week.
+- A household's colours (households start in Slate Pink).
 - Import defaults.
 
 Persist both in SQLite: personal settings with the person, account settings
@@ -408,7 +412,7 @@ Handle zero income without division errors.
 
 ### Adding transactions
 
-One add sheet, opened from the green + beside the tab bar on every screen.
+One add sheet, opened from the + beside the tab bar, or Add Transaction in the sidebar on wide screens, on every screen.
 Categories, budgets, recurring commitments, categorization rules and what-if
 plans use the same kind of sheet.
 
@@ -570,7 +574,9 @@ Create a responsive transaction screen with:
 - Amount filters.
 - Sorting.
 - Changing category, note and budget inclusion.
-- Reversing with confirmation.
+- Reversing with confirmation. A reversed transaction and the entry that
+  cancels it are both kept in the ledger, but lists show them as one line:
+  the original, struck through.
 - Bulk recategorization.
 - Rule reapplication.
 - CSV export.
@@ -1106,7 +1112,7 @@ must remain current when the product changes.
   the app's own design system in `apps/web/src/ui` (see
   `docs/design-system.md`). There is no third-party component or chart library.
 - Five tabs in a floating tab bar: Summary, Transactions, Budgets, Plan and
-  Reports, with the green add button beside it. Everything else is in the
+  Reports, with the add button beside it (a sidebar on wide screens). Everything else is in the
   avatar menu: account switching, Household, Settings, Connected Apps and
   Sign Out.
 - Plan looks ahead (forecast, what-ifs, repeating costs); Reports looks back.
@@ -1114,6 +1120,9 @@ must remain current when the product changes.
   destructive asks first, with Cancel and a red action.
 - Settings save as they change and show a toast. Personal settings and account
   settings are separate sections.
+- Colour follows a 60:30:10 split: tinted neutrals and frosted glass, one
+  deep structure colour for headers, text, bars and chart lines, and one
+  accent for what you act on.
 - Loading states are skeletons in the shape of the content.
 - Supported languages are English, Spanish, and Brazilian Portuguese. All
   visible labels, errors, empty states, accessibility names, and category names

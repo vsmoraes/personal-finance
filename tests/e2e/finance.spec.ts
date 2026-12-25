@@ -112,9 +112,17 @@ async function reverseTransactions(request: APIRequestContext, search: string) {
 
 const isMobile = () => test.info().project.name === "mobile";
 
-/** The one way to add: the green button beside the tab bar. */
+/** Phones navigate with the tab bar; wide screens with the sidebar. */
+const nav = (tab: string) =>
+  isMobile() ? `#nav-link-${tab}` : `#sidebar-link-${tab}`;
+
+/** The add button: beside the tab bar on a phone, in the sidebar otherwise. */
 async function openNewTransaction(page: Page) {
-  await page.locator("#new-transaction-button").click();
+  await page
+    .locator(
+      isMobile() ? "#new-transaction-button" : "#sidebar-new-transaction",
+    )
+    .click();
   await expect(
     page.getByRole("dialog", { name: "New Transaction" }),
   ).toBeVisible();
@@ -182,16 +190,23 @@ test("the tab bar reaches every screen, and Settings reaches the rest", async ({
     ["reports", "page-reports"],
     ["summary", "page-summary"],
   ] as const) {
-    await page.locator(`#nav-link-${tab}`).click();
+    await page.locator(nav(tab)).click();
     await expect(page.locator(`#${pageId}`)).toBeVisible();
-    await expect(page.locator(`#nav-link-${tab}`)).toHaveAttribute(
+    await expect(page.locator(nav(tab))).toHaveAttribute(
       "aria-current",
       "page",
     );
   }
-  // The tab bar and the add button stay in view on every screen size.
-  await expect(page.locator(".tab-bar")).toBeInViewport();
-  await expect(page.locator("#new-transaction-button")).toBeInViewport();
+  // The tabs and the add button stay in view: a tab bar on a phone, a
+  // sidebar on wider screens.
+  await expect(
+    page.locator(isMobile() ? ".tab-bar" : ".sidebar"),
+  ).toBeInViewport();
+  await expect(
+    page.locator(
+      isMobile() ? "#new-transaction-button" : "#sidebar-new-transaction",
+    ),
+  ).toBeInViewport();
   await page.locator("#user-profile-button").click();
   await page.locator("#account-menu-settings").click();
   await expect(page.locator("#page-settings")).toBeVisible();
@@ -251,7 +266,10 @@ test("adds a transaction, recategorizes it, and reverses it instead of deleting"
   await page.locator("#transaction-reverse-button").click();
   await page.locator("#transaction-reverse-confirm").click();
   await expect(page.getByText("Transaction reversed")).toBeVisible();
-  await expect(rows).toHaveCount(2);
+  // The ledger keeps both entries, but the list shows one, struck through.
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveClass(/is-reversed/);
+  await expect(rows).toContainText("Reversed");
   await expect(page.locator("#transactions-total-expenses")).toContainText(
     "€0.00",
   );
@@ -294,12 +312,20 @@ test("Reports shows the year's totals, charts, month table and categories", asyn
   });
   await page.goto("/reports?year=2025");
   await expect(page.locator("#reports-expenses")).toContainText("€");
-  await expect(
-    page.locator("#report-cashflow-chart svg[role=img]"),
-  ).toBeVisible();
+  await expect(page.locator("#report-cashflow-chart [role=img]")).toBeVisible();
   await expect(
     page.locator("#report-savings-chart svg[role=img]"),
   ).toBeVisible();
+  // Tapping a month shows it in full and its days in the calendar.
+  await page
+    .locator("#report-cashflow-chart button[aria-label^='April']")
+    .click();
+  await expect(page.locator("#report-chosen-month")).toContainText("April");
+  await expect(page.locator("#report-days")).toContainText("April");
+  await page
+    .locator("#report-cashflow-view")
+    .getByRole("radio", { name: "Table" })
+    .click();
   await expect(page.locator("#report-month-2025-04")).toContainText("43.21");
   await expect(page.locator("#report-month-table tbody tr")).toHaveCount(12);
   await expect(page.locator("#report-category-spending")).toContainText(
@@ -307,7 +333,7 @@ test("Reports shows the year's totals, charts, month table and categories", asyn
   );
   await page.locator("#report-categories-link").click();
   await expect(page.locator("#page-category-report")).toBeVisible();
-  await expect(page.locator("#nav-link-reports")).toHaveAttribute(
+  await expect(page.locator(nav("reports"))).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -332,8 +358,8 @@ test("filters live in the URL and the list loads more on demand", async ({
       },
     });
   await page.goto(`/transactions?period=2026-02&search=${tag}`);
-  await expect(page.locator("#transactions-total-net")).toContainText(
-    "55 transactions",
+  await expect(page.locator("#transactions-total-expenses")).toContainText(
+    "€564.85",
   );
   await expect(page.locator('[id^="transaction-row-"]')).toHaveCount(50);
   await page.locator("#transaction-load-more").click();
@@ -344,8 +370,8 @@ test("filters live in the URL and the list loads more on demand", async ({
   await choose(page, "transaction-filter-sort", "Largest amount");
   await page.locator("#transaction-filter-done").click();
   await expect(page).toHaveURL(/categoryId=dining/);
-  await expect(page.locator("#transactions-total-net")).toContainText(
-    "28 transactions",
+  await expect(page.locator("#transactions-total-expenses")).toContainText(
+    "€287.56",
   );
   await page.reload();
   await expect(page.locator("#transaction-filter-button")).toHaveAccessibleName(
@@ -646,12 +672,24 @@ test("your settings and the account's apply at once, including dark appearance",
   await expect(page.locator("#locale")).toHaveValue("pt-BR");
   await page.locator("#locale").selectOption("");
   await page.locator("#dateFormat").selectOption("");
+  // A colour scheme applies at once, and back.
+  const accent = () =>
+    page.evaluate(() =>
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--accent")
+        .trim(),
+    );
+  await page.locator("#settings-scheme-slate-pink").click();
+  await expect.poll(accent).toBe("#C9237B");
+  await page.locator("#settings-scheme-zinc-purple").click();
+  await expect.poll(accent).toBe("#9833E6");
   await page.getByRole("radio", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
   const background = await page.evaluate(
     () => getComputedStyle(document.body).backgroundColor,
   );
-  expect(background).toBe("rgb(0, 0, 0)");
+  // The dark page is the scheme's near-black zinc.
+  expect(background).toBe("rgb(9, 9, 12)");
   await page.reload();
   await expect(page.locator("html")).toHaveClass(/dark/);
   await page.getByRole("radio", { name: "System" }).click();

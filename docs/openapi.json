@@ -1774,7 +1774,8 @@
             "deprecated": true,
             "description": "Legacy field retained for wire compatibility; ignored by the application."
           },
-          "locale": { "type": "string" }
+          "locale": { "type": "string" },
+          "colorScheme": { "type": "string" }
         }
       },
       "UserPreferences": {
@@ -1783,7 +1784,9 @@
         "properties": {
           "language": { "type": "string" },
           "theme": { "type": "string" },
-          "dateFormat": { "type": "string" }
+          "dateFormat": { "type": "string" },
+          "colorScheme": { "type": "string" },
+          "sameColorsEverywhere": { "type": "boolean" }
         }
       },
       "Pagination": {

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router";
 
 import { ReportResponseSchema } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
 import {
@@ -26,12 +27,18 @@ import {
   SkeletonHero,
   SkeletonList,
 } from "../ui/components.tsx";
+import { Icon } from "../ui/icons.tsx";
 import { useToast } from "../ui/overlays.tsx";
 import { InviteBanner } from "./accounts.tsx";
 import { moveBudget } from "./budget-actions.ts";
 import { BudgetRow } from "./budgets.tsx";
-import { AccountButton, PeriodTitle, useEntry } from "./shell.tsx";
-import { TransactionRow } from "./transaction-feed.tsx";
+import {
+  AccountButton,
+  AccountCards,
+  PeriodTitle,
+  useEntry,
+} from "./shell.tsx";
+import { consolidate, TransactionRow } from "./transaction-feed.tsx";
 
 /**
  * The month at a glance: what is left to spend and whether spending is on
@@ -44,6 +51,7 @@ export function Summary() {
   const money = useMoney(currency);
   const compact = useCompact(currency);
   const { openTransaction } = useEntry();
+  const navigate = useNavigate();
   const now = currentPeriod(settings?.timezone);
   const [stored, setPeriod] = usePeriod(now);
   // Summary is about one month; a year link opens its current or first month.
@@ -103,11 +111,41 @@ export function Summary() {
   const over = rows
     .filter(({ row }) => (row.variance ?? 0n) < 0n)
     .sort((a, b) => ((a.row.variance ?? 0n) < (b.row.variance ?? 0n) ? -1 : 1));
-  const recent = (dashboard.data?.recentTransactions ?? []).slice(0, 5);
+  const recent = consolidate(dashboard.data?.recentTransactions ?? []).slice(
+    0,
+    5,
+  );
   const heroLoading = daily.isPending;
+  const income = totals?.income ?? 0n;
+  const expenses = totals?.expenses ?? 0n;
+  const savedRate =
+    income > 0n
+      ? `${(Number(((income - expenses) * 1000n) / income) / 10).toLocaleString(i18n.language, { maximumFractionDigits: 1 })}%`
+      : "—";
+  const deskFigures = (
+    <div className="hero-figures">
+      <div>
+        <span className="label">
+          {budget > 0n
+            ? left < 0n
+              ? t("overBudget")
+              : t("leftToSpend")
+            : t("spentThisMonth")}
+        </span>
+        <span className="money" style={{ fontSize: 40, lineHeight: "48px" }}>
+          {money(budget > 0n ? (left < 0n ? -left : left) : expenses)}
+        </span>
+      </div>
+      <div className="is-end">
+        <span className="label">{t("moneyIn")}</span>
+        <span className="money">{money(income)}</span>
+      </div>
+    </div>
+  );
   return (
     <Page
       id="page-summary"
+      wide
       title={t("summary")}
       titleControl={
         <PeriodTitle
@@ -119,67 +157,134 @@ export function Summary() {
         />
       }
       toolbar={<AccountButton />}
+      hero={
+        <>
+          <div className="only-phone">
+            <AccountCards />
+          </div>
+          <div className="only-desk">{deskFigures}</div>
+        </>
+      }
     >
       <InviteBanner />
+      <div
+        className="quick-actions only-phone is-full"
+        role="group"
+        aria-label={t("quickActions")}
+      >
+        {(
+          [
+            [
+              "expense",
+              "minus",
+              () => openTransaction(undefined, { kind: "expense" }),
+            ],
+            [
+              "income",
+              "plus",
+              () => openTransaction(undefined, { kind: "income" }),
+            ],
+            [
+              "move",
+              "transfer",
+              () => void navigate(`/budgets?period=${month}`),
+            ],
+            ["import", "download", () => void navigate("/imports")],
+          ] as const
+        ).map(([key, icon, run]) => (
+          <button
+            key={key}
+            type="button"
+            id={`summary-quick-${key}`}
+            className="quick-action"
+            onClick={run}
+          >
+            <span className="glass" aria-hidden>
+              <Icon name={icon} size={20} weight={2.2} />
+            </span>
+            {t(`quick_${key}`)}
+          </button>
+        ))}
+      </div>
+      <Section title={t("thisMonth")} id="summary-month">
+        <div className="card figure-row">
+          <div>
+            <span className="money">{compact(toMajor(income, currency))}</span>
+            <span className="t-footnote secondary">{t("moneyIn")}</span>
+          </div>
+          <div>
+            <span className="money">
+              {compact(toMajor(expenses, currency))}
+            </span>
+            <span className="t-footnote secondary">{t("spent")}</span>
+          </div>
+          <div>
+            <span className="money is-highlight">{savedRate}</span>
+            <span className="t-footnote secondary">{t("saved")}</span>
+          </div>
+        </div>
+      </Section>
       {daily.error ? (
         <ErrorNotice error={daily.error} onRetry={() => void daily.refetch()} />
       ) : heroLoading ? (
         <SkeletonHero label={t("loading")} />
       ) : budget > 0n ? (
-        <Card id="summary-hero">
-          <p className="t-headline">
-            {left < 0n ? t("overBudget") : t("leftToSpend")}
-          </p>
-          <div className={left < 0n ? "is-alert" : ""} style={{ marginTop: 4 }}>
-            <HeroAmount
-              id="summary-left"
-              value={left < 0n ? -left : left}
-              currency={currency}
-            />
-          </div>
-          <p className="t-subhead secondary" id="summary-pace-note">
-            {left > 0n && daysLeft > 0
-              ? t("perDayLeft", {
-                  amount: money(left / BigInt(daysLeft)),
-                  count: daysLeft,
-                })
-              : t("spentOfBudget", {
+        <Section title={t("spendingPace")}>
+          <Card id="summary-hero">
+            <p className="t-subhead secondary">
+              {left < 0n ? t("overBudget") : t("leftToSpend")}
+            </p>
+            <div className={left < 0n ? "is-alert" : ""}>
+              <HeroAmount
+                id="summary-left"
+                value={left < 0n ? -left : left}
+                currency={currency}
+              />
+            </div>
+            <p className="t-subhead secondary" id="summary-pace-note">
+              {left > 0n && daysLeft > 0
+                ? t("perDayLeft", {
+                    amount: money(left / BigInt(daysLeft)),
+                    count: daysLeft,
+                  })
+                : t("spentOfBudget", {
+                    spent: money(spent),
+                    budget: money(budget),
+                  })}
+            </p>
+            {today > 0 ? (
+              <PaceChart
+                label={t("paceChartLabel", {
                   spent: money(spent),
                   budget: money(budget),
                 })}
-          </p>
-          {today > 0 ? (
-            <PaceChart
-              label={t("paceChartLabel", {
-                spent: money(spent),
-                budget: money(budget),
-              })}
-              spent={cumulative}
-              budget={toMajor(budget, currency)}
-              day={today}
-              daysInMonth={days}
-              format={compact}
-              labels={{
-                today: t(isCurrent ? "today" : "endOfMonth"),
-                spent: t("spent"),
-                pace: t("evenPace"),
-                first: new Intl.DateTimeFormat(i18n.language, {
-                  day: "numeric",
-                  month: "short",
-                  timeZone: "UTC",
-                }).format(new Date(`${month}-01T12:00:00Z`)),
-              }}
-            />
-          ) : null}
-          <div className="chart-footer t-footnote secondary">
-            <span id="summary-spent">
-              {t("spentAmount", { amount: money(spent) })}
-            </span>
-            <span id="summary-budget">
-              {t("budgetAmount", { amount: money(budget) })}
-            </span>
-          </div>
-        </Card>
+                spent={cumulative}
+                budget={toMajor(budget, currency)}
+                day={today}
+                daysInMonth={days}
+                format={compact}
+                labels={{
+                  today: t(isCurrent ? "today" : "endOfMonth"),
+                  spent: t("spent"),
+                  pace: t("evenPace"),
+                  first: new Intl.DateTimeFormat(i18n.language, {
+                    day: "numeric",
+                    month: "short",
+                    timeZone: "UTC",
+                  }).format(new Date(`${month}-01T12:00:00Z`)),
+                }}
+              />
+            ) : null}
+            <div className="chart-footer t-footnote secondary">
+              <span id="summary-spent">
+                {t("spentAmount", { amount: money(spent) })}
+              </span>
+              <span id="summary-budget">
+                {t("budgetAmount", { amount: money(budget) })}
+              </span>
+            </div>
+          </Card>
+        </Section>
       ) : (
         <Card id="summary-hero">
           <p className="t-headline">{t("spentThisMonth")}</p>
@@ -416,7 +521,7 @@ function NeedsAttention({
             </p>
             <Button
               id="summary-move-budget"
-              variant="tinted"
+              variant="filled"
               wide
               loading={busy}
               onClick={() => void cover()}

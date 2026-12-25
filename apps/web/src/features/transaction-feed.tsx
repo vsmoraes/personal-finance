@@ -11,6 +11,15 @@ import { formatDayHeading } from "../shared/dates.ts";
 import { usePlainAmount } from "../shared/money.tsx";
 import { List, Row, Section } from "../ui/components.tsx";
 
+/**
+ * The ledger keeps a reversed transaction and the entry that cancels it, but
+ * people see them as one thing: the original, struck through. Lists drop the
+ * cancelling entries, which always share the original's date and category.
+ */
+export function consolidate(rows: Transaction[]): Transaction[] {
+  return rows.filter((row) => !row.reversesTransactionId);
+}
+
 /** One transaction: who, which category, and the amount; + for money in. */
 export function TransactionRow({
   transaction,
@@ -35,10 +44,10 @@ export function TransactionRow({
     transaction.createdByUserId === "system"
       ? t("systemUser")
       : transaction.creatorDisplayName || t("unknownUser");
+  const reversed = Boolean(transaction.reversedByTransactionId);
   const subtitle = [
     transaction.counterparty ? name : "",
-    transaction.reversesTransactionId ? t("reversalRow") : "",
-    transaction.reversedByTransactionId ? t("reversedRow") : "",
+    reversed ? t("reversedRow") : "",
     detail ?? "",
     transaction.note,
     showCreator ? creator : "",
@@ -48,13 +57,19 @@ export function TransactionRow({
   return (
     <Row
       id={`transaction-row-${transaction.id}`}
+      className={reversed ? "is-reversed" : ""}
       onClick={() => onOpen(transaction)}
       leading={<CategoryTile category={category} />}
       title={transaction.counterparty || name}
       {...(subtitle ? { subtitle } : {})}
       trailing={
         <span
-          className={`row-amount money ${transaction.reversedByTransactionId ? "is-reversed" : ""}`}
+          className={`row-amount money ${income ? "is-income" : ""} ${reversed ? "is-reversed" : ""}`}
+          {...(reversed
+            ? {
+                "aria-label": `${t("reversedRow")}: ${amount(transaction.amount?.minorUnits ?? 0n)}`,
+              }
+            : {})}
         >
           {(transaction.amount?.minorUnits ?? 0n) < 0n
             ? "−"
@@ -78,9 +93,10 @@ export function TransactionDays({
 }) {
   const { t, i18n } = useTranslation();
   const amount = usePlainAmount(rows[0]?.amount?.currencyCode ?? "EUR");
-  const creators = new Set(rows.map((row) => row.createdByUserId));
+  const shown = consolidate(rows);
+  const creators = new Set(shown.map((row) => row.createdByUserId));
   const groups: { key: string; rows: Transaction[] }[] = [];
-  for (const row of rows) {
+  for (const row of shown) {
     const key = dateString(row.date);
     const last = groups.at(-1);
     if (last?.key === key) last.rows.push(row);
@@ -89,16 +105,20 @@ export function TransactionDays({
   return (
     <>
       {groups.map((group) => {
-        const net = group.rows.reduce(
-          (sum, row) =>
-            sum +
-            (row.type === TransactionType.INCOME ? 1n : -1n) *
-              (row.amount?.minorUnits ?? 0n),
-          0n,
-        );
+        // A reversed transaction and its hidden reversal add up to nothing.
+        const net = group.rows
+          .filter((row) => !row.reversedByTransactionId)
+          .reduce(
+            (sum, row) =>
+              sum +
+              (row.type === TransactionType.INCOME ? 1n : -1n) *
+                (row.amount?.minorUnits ?? 0n),
+            0n,
+          );
         return (
           <Section
             key={group.key}
+            id={`day-${group.key}`}
             headline
             title={formatDayHeading(group.key, i18n.language, t)}
             trailing={

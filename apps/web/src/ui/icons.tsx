@@ -1,7 +1,6 @@
 /**
  * Line symbols drawn on a 24-point grid with 2-point rounded strokes. They
- * take the colour of the text beside them, so a symbol is only green when it
- * can be tapped.
+ * take the colour of the text beside them.
  */
 export const symbols = {
   // Categories
@@ -41,6 +40,9 @@ export const symbols = {
     "M14.5 6.5a4 4 0 0 0 4.9 5L12 19a2.1 2.1 0 0 1-3-3l7.5-7.4a4 4 0 0 0-2-2.1z",
   // Interface
   plus: "M12 5v14M5 12h14",
+  transfer: "M5 8.5h13M14.5 5l3.5 3.5-3.5 3.5M19 15.5H6M9.5 12 6 15.5 9.5 19",
+  arrowUpRight: "M7 17 17 7M9 7h8v8",
+  arrowDownLeft: "M17 7 7 17M15 17H7V9",
   minus: "M5 12h14",
   check: "M5 12.5l4.5 4.5L19 7.5",
   close: "M6.5 6.5l11 11M17.5 6.5l-11 11",

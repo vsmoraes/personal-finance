@@ -88,6 +88,7 @@ export function Sheet({
   closeId,
   closeLabel,
   id,
+  header,
   children,
 }: {
   open: boolean;
@@ -95,6 +96,8 @@ export function Sheet({
   title: string;
   /** A small line under the title, such as which account this goes into. */
   context?: ReactNode;
+  /** Replaces the centred title; the title is still the dialog's name. */
+  header?: ReactNode;
   confirm?: SheetConfirm;
   closeId?: string;
   closeLabel: string;
@@ -121,28 +124,50 @@ export function Sheet({
         {...(id ? { id } : {})}
       >
         <div className="sheet-grabber" aria-hidden />
-        <div className="sheet-header">
-          <IconButton
-            icon="close"
-            label={closeLabel}
-            weight={2.2}
-            onClick={onClose}
-            {...(closeId ? { id: closeId } : {})}
-          />
-          <h2 id={titleId}>
-            {title}
-            {context ? <span className="sheet-account">{context}</span> : null}
-          </h2>
+        <div className={`sheet-header ${header ? "is-custom" : ""}`}>
+          {header ? (
+            <button
+              type="button"
+              className="sheet-cancel"
+              onClick={onClose}
+              {...(closeId ? { id: closeId } : {})}
+            >
+              {closeLabel}
+            </button>
+          ) : (
+            <IconButton
+              icon="close"
+              label={closeLabel}
+              weight={2.2}
+              onClick={onClose}
+              {...(closeId ? { id: closeId } : {})}
+            />
+          )}
+          {header ? (
+            <div className="sheet-header-center">
+              <h2 id={titleId} className="visually-hidden">
+                {title}
+              </h2>
+              {header}
+            </div>
+          ) : (
+            <h2 id={titleId}>
+              {title}
+              {context ? (
+                <span className="sheet-account">{context}</span>
+              ) : null}
+            </h2>
+          )}
           {confirm ? (
             confirm.loading ? (
-              <span className="icon-button is-green" aria-busy="true">
+              <span className="icon-button is-accent" aria-busy="true">
                 <span className="spinner" aria-hidden />
               </span>
             ) : (
               <IconButton
                 icon="check"
                 label={confirm.label}
-                variant="green"
+                variant="accent"
                 type={confirm.form ? "submit" : "button"}
                 disabled={Boolean(confirm.disabled)}
                 {...(confirm.form ? { form: confirm.form } : {})}

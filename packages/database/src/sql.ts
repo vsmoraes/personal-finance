@@ -42,6 +42,7 @@ const migrations = [
   [5, "0005_accounts.sql"],
   [6, "0006_user_preferences.sql"],
   [7, "0007_category_looks.sql"],
+  [8, "0008_color_schemes.sql"],
 ] as const;
 
 function busy(error: unknown): boolean {

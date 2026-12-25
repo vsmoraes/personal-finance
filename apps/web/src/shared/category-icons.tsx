@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 import {
   type Category,
   TransactionType,
@@ -63,7 +65,7 @@ export function categoryColor(category: Category | undefined): string {
   return `var(--cat-${categoryAppearance(category).color})`;
 }
 
-/** A category's symbol in white on a rounded tile of its colour (dark on yellow). */
+/** A category's symbol in its colour, on a soft tint of that colour. */
 export function CategoryTile({
   category,
   size = 30,
@@ -81,14 +83,12 @@ export function CategoryTile({
     <span
       className={`tile ${size === 30 ? "" : `is-${size}`}`}
       aria-hidden
-      style={{
-        background: `var(--cat-${shown})`,
-        color: shown === "yellow" ? "#3a2e00" : "#ffffff",
-      }}
+      style={{ "--tile": `var(--cat-${shown})` } as CSSProperties}
     >
       <Icon
         name={icon ?? look.icon}
         size={size === 24 ? 15 : size === 30 ? 18 : size === 44 ? 24 : 32}
+        weight={2.2}
       />
     </span>
   );
