@@ -616,8 +616,6 @@ it("draws the charts as labelled images, whatever the amounts", () => {
         months={"JFMAMJJASOND".split("")}
         base={Array.from({ length: 12 }, (_, i) => (i + 1) * 3750)}
         plan={Array.from({ length: 12 }, (_, i) => (i + 1) * 2750)}
-        format={format}
-        labels={{ base: "Without", plan: "New Car" }}
       />
       <MonthBars
         label="Each month of 2027"
@@ -648,9 +646,10 @@ it("draws the charts as labelled images, whatever the amounts", () => {
   expect(
     screen.getByRole("img", { name: "Spending this month" }),
   ).toBeVisible();
-  expect(
-    screen.getByRole("img", { name: "Savings through 2027" }),
-  ).toHaveTextContent("New Car");
+  const forecast = screen.getByRole("img", { name: "Savings through 2027" });
+  // With a what-if on, the year without it is the dashed line behind.
+  expect(forecast.querySelectorAll("path")).toHaveLength(2);
+  expect(forecast).toHaveTextContent("JFMAMJJASOND");
   const bars = screen.getByRole("img", { name: "Each month of 2027" });
   // Very large amounts scale the axis rather than breaking the drawing.
   for (const bar of bars.querySelectorAll<HTMLElement>(".is-spent"))

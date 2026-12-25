@@ -32,6 +32,8 @@ export async function buildApp(
     verifyGoogle?: GoogleVerifier;
     origin?: string;
     clientId?: string;
+    /** Requests a client may make each minute; tests that drive the whole app raise it. */
+    rateLimit?: number;
   } = {},
 ) {
   const config = options.config ?? {
@@ -104,7 +106,7 @@ export async function buildApp(
     },
   });
   await app.register(rateLimit, {
-    max: 1200,
+    max: options.rateLimit ?? 1200,
     timeWindow: "1 minute",
     allowList: (request) =>
       !["/api/", "/oauth/", "/mcp"].some((prefix) =>
