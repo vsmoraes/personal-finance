@@ -73,8 +73,9 @@ export async function request(
 export async function getMessage<D extends DescMessage>(
   path: string,
   schema: D,
+  headers: Record<string, string> = {},
 ): Promise<MessageShape<D>> {
-  return fromJson(schema, await request(path));
+  return fromJson(schema, await request(path, "GET", undefined, headers));
 }
 export async function saveMessage<D extends DescMessage>(
   path: string,

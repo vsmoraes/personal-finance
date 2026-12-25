@@ -156,6 +156,8 @@ export function Page({
   toolbar,
   back,
   hero,
+  heroBackdrop,
+  waves,
   overlap = false,
   wide = false,
   children,
@@ -169,6 +171,10 @@ export function Page({
   back?: { to: string; label: string };
   /** Shows the deep header; anything given is drawn inside it. */
   hero?: ReactNode;
+  /** Drawn behind the hero's content, such as each account's colours. */
+  heroBackdrop?: ReactNode;
+  /** Ends the hero in moving waves instead of rounded corners. */
+  waves?: ReactNode;
   /** The first card sits over the bottom of the hero. */
   overlap?: boolean;
   /** Lets cards sit side by side on wide screens. */
@@ -181,7 +187,10 @@ export function Page({
       className={`page ${isHero ? "has-hero" : ""} ${wide ? "is-wide" : ""}`}
       {...(id ? { id } : {})}
     >
-      <header className={`page-header ${isHero ? "is-hero" : ""}`}>
+      <header
+        className={`page-header ${isHero ? "is-hero" : ""} ${waves ? "has-waves" : ""}`}
+      >
+        {heroBackdrop}
         <div className="page-header-top">
           {back ? (
             <Link
@@ -204,6 +213,7 @@ export function Page({
         {isHero && hero !== true && hero !== null ? (
           <div className="hero-body">{hero}</div>
         ) : null}
+        {waves}
       </header>
       <div className={`page-stack ${overlap ? "is-overlap" : ""}`}>
         {children}

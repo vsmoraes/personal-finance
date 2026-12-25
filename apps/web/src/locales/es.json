@@ -628,5 +628,8 @@
   "yourColorsHelp": "El idioma, la apariencia, los colores y el formato de fecha son solo tuyos. Con los colores de cada cuenta activados, cambiar a un hogar también cambia a sus colores.",
   "accountColors": "Colores del hogar",
   "accountColorsHelp": "Todos en el hogar ven estos colores, salvo quien use los suyos en todas partes.",
-  "reversedOn": "Revertida el {{date}}. Ya no cuenta en ningún total."
+  "reversedOn": "Revertida el {{date}}. Ya no cuenta en ningún total.",
+  "newAccount": "Nueva cuenta",
+  "shareMoney": "Comparte dinero con alguien",
+  "inviteByEmail": "Invitar por email"
 }
