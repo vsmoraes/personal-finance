@@ -5,6 +5,9 @@ const { app } = await buildApp({
   database: ":memory:",
   origin: "http://127.0.0.1:8083",
   clientId: "e2e-placeholder.apps.googleusercontent.com",
+  // Every test and browser shares one address, so the whole suite would
+  // otherwise run into the limit meant for one person.
+  rateLimit: 6000,
   verifyGoogle: (credential) => {
     // "synthetic-e2e-credential" is the main tester; ":<name>" adds others.
     const [base, name] = credential.split(":");
