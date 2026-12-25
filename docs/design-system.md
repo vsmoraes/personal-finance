@@ -1,112 +1,132 @@
 # Design system
 
-Personal Finance uses its own small design system, built for this app and nothing else. It has no UI library underneath: tokens are CSS custom properties, components are plain React, charts are hand-drawn SVG. Everything here is also laid out visually, component by component, on the design canvas the redesign was reviewed on.
+Personal Finance uses its own small design system, built for this app and nothing else. It has no UI library underneath: tokens are CSS custom properties, colour schemes are worked out in the browser, components are plain React, and charts are hand-drawn SVG and HTML.
 
 ![Summary, Transactions, Budgets, Plan and Reports in light and dark](screenshots/redesign/overview.png)
 
+![Summary on a wide screen, with the sidebar](screenshots/redesign/desktop-summary.png)
+
 ## Principles
 
-1. **Each colour has one job.** Green means you can tap it. Red means a problem or a loss. A category colour means that category and nothing else. Everything else is grey. Income gets a plus sign, not a colour.
-2. **Content first, chrome floats.** Screens are inset grouped lists and cards on a grey background. Only things that float above content (the tab bar, the add button, the toolbar buttons, menus, toasts) are glass.
-3. **One way to do each thing.** Adding a transaction is always the green + beside the tab bar. Everything that is not one of the five tabs is in the avatar menu. Creating and editing open the same sheet. Destructive actions always ask first, with Cancel and a red button.
-4. **Say it in words.** "€112.00 over", "About €198 a day for the next 12 days", "€12,000 less than without the New Car what-if". A number alone is never the whole message.
-5. **Loading looks like the content.** Screens show skeletons in the shape of what is coming, never a spinner in the middle of the page.
-6. **Big numbers must not break.** Hero amounts shrink to fit, chart axes scale to any amount, and every single-column layout is checked at 320px wide.
+1. **60:30:10.** Calm tinted neutrals carry the page, the cards and the glass (60). One deep structure colour carries the hero header, text, budget bars and chart lines (30). One vivid accent is kept for what you act on: the add button, the current tab, the main button on a screen, switches that are on, chosen states, links and highlighted figures (10). Red means a problem or a loss, green a gain, and a category colour means that category and nothing else.
+2. **Frosted glass over a quiet page.** The page is plain neutral fading into a faint accent tint at the bottom. Cards, lists, the tab bar, the sidebar, sheets and menus are frosted glass: see-through, blurred, with a bright top edge, a soft sheen and a hairline border.
+3. **One way to do each thing.** Adding a transaction is the accent + beside the tab bar on a phone and Add Transaction in the sidebar on a wide screen. Everything that is not one of the five places is in the avatar menu or Settings. Creating and editing open the same sheet. Destructive actions always ask first.
+4. **Say it in words.** "R$112.00 over", "About R$154.66 a day keeps you on budget", "This takes Groceries over budget." A number alone is never the whole message, and every chart has a sentence for assistive tech.
+5. **The ledger reads as one story.** A reversed transaction and the entry that cancels it are both kept, but every list shows them as one line: the original, struck through, marked Reversed.
+6. **Loading looks like the content.** Screens show skeletons in the shape of what is coming, never a spinner in the middle of the page.
 
 ## Source
 
-| File                                     | What it holds                                                                                                                                |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/ui/tokens.css`             | Every colour, font, radius and spacing token, for light and dark, plus the ten category colours.                                             |
-| `apps/web/src/ui/components.css`         | Styles for every component. Uses only tokens.                                                                                                |
-| `apps/web/src/ui/app.css`                | The few layouts used on one screen only (login, the account button, Needs Attention).                                                        |
-| `apps/web/src/ui/components.tsx`         | Buttons, page, sections, lists, rows, controls, progress bars, empty states and skeletons.                                                   |
-| `apps/web/src/ui/overlays.tsx`           | Sheet, alert, menu and toasts.                                                                                                               |
-| `apps/web/src/ui/charts.tsx`             | Pace chart, forecast chart and year bars.                                                                                                    |
-| `apps/web/src/ui/icons.tsx`              | Line symbols on a 24-point grid.                                                                                                             |
-| `packages/domain/src/appearance.ts`      | The category palette, the symbols a category can use, and how each built-in category looks. Shared by the app, the seed and assistant tools. |
-| `apps/web/src/shared/category-icons.tsx` | `CategoryTile` and `categoryAppearance`, which also maps categories saved before the redesign onto the palette.                              |
+| File                                     | What it holds                                                                                                                       |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/src/ui/tokens.css`             | The default scheme's roles for light and dark, status and category colours, fonts, radii and spacing, and the roles components use. |
+| `apps/web/src/ui/scheme.ts`              | Colour schemes: every role worked out from a neutral family and an accent, with contrast checks, and applying one to the page.      |
+| `apps/web/src/ui/components.css`         | Styles for every component, the hero, the tab bar, the sidebar and the account cards. Uses only tokens.                             |
+| `apps/web/src/ui/app.css`                | The few layouts used on one screen only.                                                                                            |
+| `apps/web/src/ui/components.tsx`         | Buttons, page and hero, sections, lists, rows, controls, progress bars, empty states and skeletons.                                 |
+| `apps/web/src/ui/overlays.tsx`           | Sheet, alert, menu and toasts.                                                                                                      |
+| `apps/web/src/ui/charts.tsx`             | Pace, forecast, daily spending and the budget ring.                                                                                 |
+| `apps/web/src/ui/report-charts.tsx`      | The Reports charts: month bars, the category split, the savings rate line, the day calendar and sparklines.                         |
+| `apps/web/src/ui/icons.tsx`              | Line symbols on a 24-point grid.                                                                                                    |
+| `packages/domain/src/appearance.ts`      | The category palette and symbols, how each built-in category looks, and the colour scheme IDs and their validation.                 |
+| `apps/web/src/shared/category-icons.tsx` | `CategoryTile` and `categoryAppearance`.                                                                                            |
 
-## Foundations
+## Colour
 
-### Colour
+### Schemes
 
-| Token                            | Light                 | Dark              | Job                                      |
-| -------------------------------- | --------------------- | ----------------- | ---------------------------------------- |
-| `--action`                       | #34C759               | #30D158           | Fill of things you tap: + , ✓, switches. |
-| `--action-text`                  | #008932               | #30D158           | Text of things you tap.                  |
-| `--action-tint`                  | rgba(52,199,89,.15)   | same              | Tinted buttons and selected states.      |
-| `--alert` / `--alert-text`       | #FF383C / #E9152D     | #FF383C / #FF6165 | Over budget, losses, destructive.        |
-| `--background`                   | #F2F2F7               | #000000           | Page.                                    |
-| `--surface`                      | #FFFFFF               | #1C1C1E           | Cards, lists, sheets.                    |
-| `--label` and two lighter labels | system greys          | system greys      | All other text.                          |
-| `--fill`                         | rgba(118,118,128,.12) | same, stronger    | Controls and skeletons.                  |
+A scheme is a neutral family plus one accent. From those, `scheme.ts` works out every role for light and dark, pushing each text pairing until it reaches at least 5:1 contrast (tested for every preset and for custom schemes across the whole hue circle). Six schemes come from tested 60:30:10 combinations:
 
-The ten category colours are brown, orange, purple, blue, yellow, indigo, teal, cyan, mint and gray. Green, red and pink are left out so a category never looks like a button or a warning. Symbols on a tile are white, except dark on yellow. A category stores the light hex; dark mode shows its dark partner.
+| Scheme       | Neutrals | Accent                       |
+| ------------ | -------- | ---------------------------- |
+| Zinc Purple  | zinc     | purple (default)             |
+| Slate Indigo | slate    | indigo                       |
+| Navy Blurple | navy     | blurple                      |
+| Navy Gold    | navy     | gold, with dark text on it   |
+| Slate Pink   | slate    | pink (households start here) |
+| Stone Teal   | stone    | teal                         |
 
-### Type
+A custom scheme is a neutral family (zinc, slate, stone or navy), an accent hue and a vibrancy (soft, standard or vivid), stored as `custom:<neutral>:<hue>:<vibrancy>`. Each person chooses theirs in Settings; a household has its own, chosen by any member. With Use Each Account's Colours on (the default), switching to a household switches to its colours, so it is always clear which account is open.
 
-The system font for text and its rounded variant, with tabular figures, for money.
+### Roles
 
-| Style       | Size / line | Weight   |
-| ----------- | ----------- | -------- |
-| Large Title | 34 / 41     | bold     |
-| Title 1     | 28 / 34     | regular  |
-| Title 2     | 22 / 28     | bold     |
-| Title 3     | 20 / 25     | semibold |
-| Headline    | 17 / 22     | semibold |
-| Body        | 17 / 22     | regular  |
-| Callout     | 16 / 21     | regular  |
-| Subhead     | 15 / 20     | regular  |
-| Footnote    | 13 / 18     | regular  |
-| Caption 1   | 12 / 16     | regular  |
-| Caption 2   | 11 / 13     | regular  |
+| Role                                    | Zinc Purple light         | Dark                      | Job                                                           |
+| --------------------------------------- | ------------------------- | ------------------------- | ------------------------------------------------------------- |
+| `--canvas`, `--canvas-tint`             | #FAFAFC, #F4ECFE          | #09090C, #1A1124          | The page, fading into the tint at the bottom.                 |
+| `--surface`, `--surface2`, `--line`     | #FFFFFF, #F3F4F8, #E4E4E8 | #18181D, #27272C, #323238 | Solid surfaces, grouped rows, hairlines and empty tracks.     |
+| `--glass`, `--glass-strong`             | white at 50% / 70%        | zinc at 45% / 70%         | Frosted cards, lists, bars and sheets.                        |
+| `--ink`, `--ink2`                       | #18181D, #57575D          | #F5F5F7, #9E9EA4          | Text.                                                         |
+| `--hero-from`, `--hero-to`              | #18181D → #26262B         | #18181D → #212126         | The hero header. Text on it is white.                         |
+| `--brand`                               | #18181D                   | #E4E4E8                   | The structure colour: budget bars, chart lines and bars.      |
+| `--accent`, `--on-accent`               | #9833E6, white            | #B364FC, #100A18          | What you act on.                                              |
+| `--brand-text`                          | #8C20D8                   | #C38EFB                   | Links and highlighted figures.                                |
+| `--accent-soft`, `--accent-soft-ink`    | #EFE4FE, #8000CA          | #3C2753, #D4B3FB          | Larger chosen things: the chosen day, the what-if that is on. |
+| `--positive`, `--negative`, `--warning` | #21763C, #BA2B2E, #A4630F | #76CF8A, #F47B74, #EEB154 | Gains, problems and losses, reversals. Fixed in every scheme. |
 
-Money: entry 60, hero 52 with the currency symbol at half size in a secondary label, total 34, row 17 semibold with no symbol, detail 15. Phones never get an input under 16px, so they never zoom.
+The ten category colours are blue, orange, teal, purple, yellow, indigo, mint, brown, cyan and gray, tuned separately for light and dark and checked for colour-blind separation. A category's tile is a soft tint of its colour with the symbol in full colour. Category colours appear only as tiles, small keys, the budget ring and the Where It Went split; budget bars use the structure colour so a list never turns into a rainbow.
 
-### Shape and space
+## Type
 
-Radii: tile 8, keyboard key 10, small control 17, control 22, card 26, tab bar 31, sheet 38. Spacing steps: 4, 8, 12, 16, 24, 32, 44. Glass is blur 18 with 180% saturation over 66% white (dark: 62% near-black), only for floating controls.
+Manrope for text and Barlow, with tabular figures, for money; both are self-hosted.
 
-### Writing
+| Style       | Size / line | Weight |
+| ----------- | ----------- | ------ |
+| Large Title | 28 / 34     | 800    |
+| Title 2     | 18 / 24     | 800    |
+| Headline    | 15 / 20     | 700    |
+| Body        | 16 / 22     | 500    |
+| Subhead     | 14 / 19     | 500    |
+| Footnote    | 12.5 / 17   | 500    |
 
-Title Case for titles, buttons and section headers in English; sentence case for everything else, and for every title in Spanish and Portuguese. A button says what it does ("Move €50 from Groceries"), and the toast after it uses the same verb ("Moved €50 from Groceries to Dining for this month"). Errors say what happened and what to do, without apologising.
+Money: entry 60, account card 38, hero 30 to 46, tile 21, row 16. Phones never get an input under 16px, so they never zoom.
+
+## Shape and space
+
+Radii: tile 10, control 16, card 22, account card 24, tab bar 31, sheet 32, hero 36 (bottom corners on a phone, all corners on a wide screen). Spacing steps: 4, 8, 12, 16, 24, 32, 44. Glass is blur 28 to 34 with 200% saturation.
+
+## Writing
+
+Title Case for titles, buttons and section headers in English; sentence case for everything else, and for every title in Spanish and Portuguese. A button says what it does ("Add Expense to Personal", "Move R$112.00 from Groceries"), and the toast after it uses the same verb. Errors say what happened and what to do, without apologising.
+
+## Layout
+
+- **Phone**: each main screen opens with the hero, edge to edge, rounded at the bottom; the first card can sit over its lower edge. A frosted tab bar floats at the bottom: five symbols, the current one as an accent pill with its name, and the accent + beside it.
+- **Wide screen** (1024px and up): a frosted sidebar replaces the tab bar, with the account cards on top, Add Transaction, the five places and Settings. The hero becomes a rounded card, and cards sit side by side.
 
 ## Components
 
-- **Page**: large title, optional subtitle or a title that opens a menu (the month on Summary, Transactions and Budgets; the year on Plan), and up to two glass buttons at the top right. The add button is never in the top bar.
-- **Tab bar**: floating glass capsule with Summary, Transactions, Budgets, Plan and Reports, and a separate green + for New Transaction (62px, 56px on phones). Labels shrink slightly on narrow phones rather than being cut short.
-- **Avatar menu**: account switching (when there is a household), Household, Settings, Connected Apps and Sign Out in red.
-- **Lists**: inset grouped, with hairlines that start where the text starts after a tile. Rows can carry a subtitle, a trailing value, a chevron, or a progress bar underneath.
-- **Sheets**: ✕ on the left, the title, a green ✓ on the right that stays grey until the form is valid. The first field is focused. Escape and the scrim close them.
-- **Alerts**: a title, one line of consequence, Cancel and a red action.
-- **Menus**: glass, with headings, separators, a check mark for the current choice and red for destructive items. Arrow keys move through them.
-- **Toasts**: small glass messages above the tab bar, with an optional Undo, that slip away after a few seconds.
-- **Controls**: segmented control, switch, stepper, native select with a chevron, search field, the month picker, colour swatches and symbol picker.
-- **Progress bar**: the category colour up to the limit, then red after a small gap for the part over.
-- **Empty states**: a symbol, a title, one sentence, and the first action.
-- **Skeletons**: `SkeletonList` (rows with or without tiles and bars), `SkeletonHero`, `SkeletonChart`, `SkeletonFigures` and `SkeletonScreen` for app start. Each group is announced once as loading; the blocks themselves are hidden from assistive tech. They shimmer unless reduced motion is on.
+- **Page and hero**: the title with a chip under it for the month, year or account, the avatar at the top right, and the screen's headline figure or chart inside the hero.
+- **Account cards**: the open account in front, with what is left to spend this month (digits roll into place), a bar, the budget and days left; the others a swipe or tap away. Opening another account switches the whole app to it, in its colours.
+- **Avatar menu**: account switching, Household, Settings, Connected Apps and Sign Out.
+- **Lists**: frosted, with hairlines that start where the text starts after a tile. Rows can carry a subtitle, a trailing value, a chevron, or a bar underneath. A reversed transaction's name and amount are struck through.
+- **Sheets**: frosted, with a close button and a check mark, or Cancel and a custom header such as the account chip.
+- **Expense or Income**: a capsule with a sliding accent thumb.
+- **Controls**: segmented control (neutral thumb), switch (accent when on), native select with a chevron, search field, colour swatches, the hue slider and the symbol picker.
+- **Alerts, menus and toasts**: frosted, with red for destructive actions.
+- **Skeletons**: `SkeletonList`, `SkeletonHero`, `SkeletonChart`, `SkeletonFigures` and `SkeletonScreen`, announced once as loading.
 
 ## Charts
 
-All charts are SVG with a text label for assistive tech, scale to any amount, and draw text in label colours, never series colours.
+Every chart answers one question and has a text label for assistive tech. Lines and bars use the structure colour; the accent marks the point that matters (today, the chosen month or day) and spending next to money in; red only means saving went below zero or a budget went over.
 
-- **Pace**: cumulative spending that counts toward budgets, against a dashed even-pace line, with Today marked. Fed by one call to `GET /reports/daily`.
-- **Forecast**: cumulative savings across the year, dashed without the chosen what-if and solid with it, with a wedge between them. Fed by one call to `GET /reports/forecast`, which returns both lines and every what-if's effect.
-- **Year bars**: money in (tertiary label) and spending (label) for each month.
-- **Net bars**: net saved each month from a zero line; months below zero in red.
-- **Where It Went**: category-coloured bars, longest first.
-- **Month table**: a real table with a sticky month column that scrolls sideways on narrow screens.
+- **Pace** (Summary): cumulative spending that counts toward budgets against a dashed even-pace line, with today marked.
+- **Daily spending** (Transactions hero): each day of the month as a soft curve, the biggest day named.
+- **Budget ring** (Budgets): each category's spending as an arc in its colour around what is left.
+- **Forecast** (Plan hero): savings through the year, with and without the chosen what-if.
+- **Money In and Spent** (Reports): paired bars per month; tap one to see it in full. A switch shows the same months as a table.
+- **Where It Went** (Reports): one bar split by category, then each category with its share and its change from the same months a year before.
+- **Savings Rate** (Reports): the share of money in that was kept, each month, with the year's average.
+- **Day by Day** (Reports): the chosen month as a calendar, darker for days with more spending (shaded by rank, so one big payment does not wash out the rest), with no-spend days counted.
 
 ## Screens
 
-- **Summary**: Left to Spend with the pace chart, Needs Attention (an overspent category, with a one-tap move from a category that has room, for this month only), the three budgets closest to their limit, and recent transactions.
-- **Transactions**: search, All / Expenses / Income, a filter sheet for category, amount and order, totals for everything that matches, day groups, and Load More. Transactions are a ledger: a saved one opens read-only, with its category, note and budget inclusion editable and a Reverse action. A reversal is a linked negative entry; the original's amount is struck through and both stay in the history.
-- **Add sheet**: Expense or Income, a positive amount, one category list of that kind (no category is guessed), payee, date, Count in Budget and note.
-- **Budgets**: the month's total with what is left and days to go, every budgeted category with its bar, and Not Budgeted categories with Set Budget.
-- **Plan**: looks ahead. Savings by the end of the year, what-ifs (one on at a time, each showing its effect) and the costs that repeat every month.
-- **Reports**: looks back. A year's money in, spending, net saved and savings rate; money in against spending; net saved by month; a month-by-month table with budget status; and where the money went, with the full category report one tap away.
-- **Settings**: Your Settings (appearance, language, date format; the same in every account) and the account's settings (currency, number format, timezone, first day of week, import defaults; shared with everyone in it), each saved as it changes. Then Categories, Rules, Repeating Costs, What-Ifs, Import, Household and Connected Apps.
+- **Summary**: the account cards in the hero; Expense, Income, Move and Import; This Month (money in, spent, saved); Spending Pace; Needs Attention with a one-tap move of budget from a category that has room; the budgets closest to their limit; recent transactions.
+- **Transactions**: spent and money in with the daily curve in the hero; the days of the month to jump to; search, All / Expenses / Income and a filter sheet; day groups with their net; Load More. A saved transaction opens read-only with its category, note and budget inclusion editable, and Reverse.
+- **Add sheet**: the account it goes into at the top (changeable when there is a household; the entry carries over), Expense or Income, the amount, a card showing what the entry does to its budget (spent, this entry and what is left as one bar, a mark for an even pace today, and a plain verdict) or to the month's money in and savings rate, then payee, one category list with its symbol, date, Counts in Budget and note, and Add Expense to Personal at the bottom.
+- **Budgets**: the budget ring over the hero with days to go and what each day can take, then every budgeted category and the ones not budgeted.
+- **Plan**: the year's forecast in the hero, what-ifs as cards (tap to see the year with one), and the costs that repeat.
+- **Reports**: year pills in the hero, four totals with their change and a sparkline, then the four charts above.
+- **Settings**: your appearance, colours, language and date format; the account's currency, number format, timezone, first day of week, a household's colours and import defaults; then everything else.
 
 ## API support for the screens
 
@@ -116,6 +136,4 @@ The API gives each screen what it needs in a handful of calls, and each of these
 - `POST /api/v1/budgets/move` moves part of one category's budget to another for a single month, in one transaction. Assistants use `move_budget`.
 - `GET /api/v1/reports/forecast` also returns `baseline` (the year without the chosen what-if) and `scenarioImpacts` (each what-if's effect on the year). Assistants see both in `get_forecast`.
 - `POST /api/v1/transactions/reverse` reverses up to 500 transactions together, or none if any changed. Assistants use `reverse_transaction`.
-- `GET` and `PATCH /api/v1/preferences` hold each person's language, appearance and date format, apart from the account's settings.
-
-Reports also read each month and category from an index built once per request instead of scanning every transaction for each one, and copying budgets and previewing rules load their lists once.
+- `GET` and `PATCH /api/v1/preferences` hold each person's language, appearance, date format, `colorScheme` and `sameColorsEverywhere`, apart from the account's settings. An account's own colours are `colorScheme` in its settings.

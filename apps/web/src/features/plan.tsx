@@ -11,7 +11,6 @@ import {
 import { getMessage, useResources, useSettings } from "../shared/api.ts";
 import { CategoryTile } from "../shared/category-icons.tsx";
 import {
-  HeroAmount,
   toMajor,
   useCompact,
   useMoney,
@@ -20,16 +19,7 @@ import {
 import { currentPeriod, monthName } from "../shared/period.tsx";
 import { ErrorNotice } from "../shared/ui.tsx";
 import { ForecastChart } from "../ui/charts.tsx";
-import {
-  Card,
-  List,
-  Page,
-  Row,
-  Section,
-  SkeletonHero,
-  SkeletonList,
-  Switch,
-} from "../ui/components.tsx";
+import { List, Page, Row, Section, SkeletonList } from "../ui/components.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { Menu } from "../ui/overlays.tsx";
 import { type Entity, EntitySheet, type Resource } from "./entity-form.tsx";
@@ -125,9 +115,73 @@ export function PlanPage() {
     ]
       .filter(Boolean)
       .join(" · ");
+  const hero = report.isPending ? (
+    <span className="skeleton" style={{ height: 160, opacity: 0.3 }} />
+  ) : report.error ? null : (
+    <div id="report-savings-chart" className="hero-body-inner">
+      <div className="hero-figures">
+        <div>
+          <span className="label">
+            {t("savedBy", {
+              month: `${monthName(`${year}-12`, i18n.language, "long")} ${year}`,
+            })}
+          </span>
+          <span
+            className="money"
+            id="report-year-savings"
+            style={{ fontSize: 36, lineHeight: "44px" }}
+          >
+            {total < 0n ? "−" : ""}
+            {money(total < 0n ? -total : total)}
+          </span>
+        </div>
+      </div>
+      <p className="t-footnote secondary" id="report-forecast-note">
+        {chosen && chosenImpact
+          ? t(
+              chosenImpact.difference < 0n
+                ? "lessThanWithout"
+                : "moreThanWithout",
+              {
+                amount: money(
+                  chosenImpact.difference < 0n
+                    ? -chosenImpact.difference
+                    : chosenImpact.difference,
+                ),
+                name: chosen.name,
+              },
+            )
+          : total < 0n
+            ? t("yearShortfall")
+            : t("forecastExplanation")}
+      </p>
+      <ForecastChart
+        label={t("forecastChartLabel", { year })}
+        months={months}
+        base={cumulative(
+          (baseline.length ? baseline : rows).map((row) => row.netSavings),
+          currency,
+        )}
+        {...(chosen
+          ? {
+              plan: cumulative(
+                rows.map((row) => row.netSavings),
+                currency,
+              ),
+            }
+          : {})}
+        format={compact}
+        labels={{
+          base: t(chosen ? "without" : "saved"),
+          plan: chosen?.name ?? "",
+        }}
+      />
+    </div>
+  );
   return (
     <Page
       id="page-plan"
+      hero={hero}
       title={t("plan")}
       titleControl={
         <div>
@@ -168,122 +222,65 @@ export function PlanPage() {
           error={report.error}
           onRetry={() => void report.refetch()}
         />
-      ) : report.isPending ? (
-        <SkeletonHero label={t("loading")} />
-      ) : (
-        <Card id="report-savings-chart">
-          <p className="t-headline">
-            {t("savedBy", {
-              month: `${monthName(`${year}-12`, i18n.language, "long")} ${year}`,
-            })}
-          </p>
-          <div
-            className={total < 0n ? "is-alert" : ""}
-            style={{ marginTop: 4 }}
-          >
-            <HeroAmount
-              id="report-year-savings"
-              value={total}
-              currency={currency}
-            />
-          </div>
-          <p className="t-subhead secondary" id="report-forecast-note">
-            {chosen && chosenImpact
-              ? t(
-                  chosenImpact.difference < 0n
-                    ? "lessThanWithout"
-                    : "moreThanWithout",
-                  {
-                    amount: money(
-                      chosenImpact.difference < 0n
-                        ? -chosenImpact.difference
-                        : chosenImpact.difference,
-                    ),
-                    name: chosen.name,
-                  },
-                )
-              : total < 0n
-                ? t("yearShortfall")
-                : t("forecastExplanation")}
-          </p>
-          <ForecastChart
-            label={t("forecastChartLabel", { year })}
-            months={months}
-            base={cumulative(
-              (baseline.length ? baseline : rows).map((row) => row.netSavings),
-              currency,
-            )}
-            {...(chosen
-              ? {
-                  plan: cumulative(
-                    rows.map((row) => row.netSavings),
-                    currency,
-                  ),
-                }
-              : {})}
-            format={compact}
-            labels={{
-              base: t(chosen ? "without" : "saved"),
-              plan: chosen?.name ?? "",
-            }}
-          />
-        </Card>
-      )}
+      ) : null}
       <Section
         title={t("whatIfs")}
         id="report-forecast-scenario"
         footer={scenarios.length ? t("whatIfHelp") : undefined}
       >
-        <List>
+        <div className="what-ifs">
           {scenarios.map((item: Scenario) => {
             const effect = impact(item.id);
+            const on = item.id === scenario;
             return (
-              <Row
+              <article
                 key={item.id}
                 id={`scenario-row-${item.id}`}
-                title={item.name}
-                subtitle={t("overrideCount", { count: item.overrides.length })}
-                trailing={
+                className={`what-if glass-strong ${on ? "is-on" : ""}`}
+              >
+                <button
+                  type="button"
+                  id={`scenario-toggle-${item.id}`}
+                  className="what-if-pick"
+                  aria-pressed={on}
+                  aria-label={t("includeWhatIf", { name: item.name })}
+                  onClick={() => set({ scenarioId: on ? "" : item.id })}
+                />
+                <span className="t-footnote what-if-count">
+                  {t("overrideCount", { count: item.overrides.length })}
+                </span>
+                <span className="what-if-name">{item.name}</span>
+                {effect ? (
                   <span
-                    style={{ display: "flex", alignItems: "center", gap: 12 }}
+                    className={`money what-if-amount ${effect.difference < 0n && !on ? "" : ""}`}
                   >
-                    {effect ? (
-                      <span
-                        className={`t-subhead money ${effect.difference < 0n ? "is-alert" : "secondary"}`}
-                      >
-                        {signed(effect.difference)}
-                      </span>
-                    ) : null}
-                    <Switch
-                      id={`scenario-toggle-${item.id}`}
-                      label={t("includeWhatIf", { name: item.name })}
-                      checked={item.id === scenario}
-                      onChange={(on) => set({ scenarioId: on ? item.id : "" })}
-                    />
-                    <button
-                      type="button"
-                      className="icon-button is-plain is-small"
-                      aria-label={t("editNamed", { name: item.name })}
-                      id={`scenario-edit-${item.id}`}
-                      onClick={() =>
-                        setSheet({ resource: "scenarios", entity: item })
-                      }
-                    >
-                      <Icon name="info" size={22} />
-                    </button>
+                    {signed(effect.difference)}
                   </span>
-                }
-              />
+                ) : null}
+                <button
+                  type="button"
+                  className="icon-button is-plain is-small what-if-edit"
+                  aria-label={t("editNamed", { name: item.name })}
+                  id={`scenario-edit-${item.id}`}
+                  onClick={() =>
+                    setSheet({ resource: "scenarios", entity: item })
+                  }
+                >
+                  <Icon name="info" size={20} />
+                </button>
+              </article>
             );
           })}
-          <Row
+          <button
+            type="button"
             id="scenarios-create-button"
+            className="what-if is-new"
             onClick={() => setSheet({ resource: "scenarios" })}
-            tone="link"
-            leading={<Icon name="plusCircle" size={24} />}
-            title={t("newWhatIf")}
-          />
-        </List>
+          >
+            <Icon name="plusCircle" size={24} />
+            {t("newWhatIf")}
+          </button>
+        </div>
       </Section>
       <Section
         title={t("everyMonthTitle")}

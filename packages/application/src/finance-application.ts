@@ -1,6 +1,7 @@
 import { create, fromJsonString, toJsonString } from "@bufbuild/protobuf";
 
 import * as p from "../../contracts/src/finance/v1/finance_pb.js";
+import { isColorScheme } from "../../domain/src/appearance.js";
 import {
   applyRules,
   categoryReport,
@@ -82,6 +83,8 @@ export class FinanceApplication implements FinanceUseCases {
           throw new DomainError("INVALID_LOCALE");
         }
       }
+      if (!isColorScheme(s.colorScheme))
+        throw new DomainError("INVALID_COLOR_SCHEME");
       digits(s.defaultCurrency);
       s.baseCurrency = "";
       digits(s.importCurrency);

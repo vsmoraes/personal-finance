@@ -1,4 +1,5 @@
 import { create } from "@bufbuild/protobuf";
+import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -176,7 +177,7 @@ export function TransactionDetail({
                 {transaction.counterparty || categoryName(category, t)}
               </p>
               <span
-                className={amount < 0n ? "is-negative" : ""}
+                className={`${amount < 0n ? "is-negative" : ""} ${transaction.reversedByTransactionId ? "is-reversed" : ""}`}
                 id="transaction-detail-amount"
               >
                 {income && amount > 0n ? (
@@ -191,22 +192,7 @@ export function TransactionDetail({
               </p>
             </div>
             {transaction.reversedByTransactionId ? (
-              <div className="card notice" id="transaction-reversed-note">
-                <div className="row-main">
-                  <p className="t-headline">{t("reversedTitle")}</p>
-                  <p className="t-subhead secondary">{t("reversedHelp")}</p>
-                </div>
-                <Button
-                  variant="plain"
-                  size="small"
-                  id="transaction-open-reversal"
-                  onClick={() =>
-                    void openLinked(transaction.reversedByTransactionId)
-                  }
-                >
-                  {t("showReversal")}
-                </Button>
-              </div>
+              <ReversedNote id={transaction.reversedByTransactionId} />
             ) : null}
             {transaction.reversesTransactionId ? (
               <div className="card notice" id="transaction-reversal-note">
@@ -320,5 +306,37 @@ export function TransactionDetail({
         onCancel={() => setReversing(false)}
       />
     </>
+  );
+}
+
+/**
+ * A reversed transaction shows as one entry: the original, struck through,
+ * with the reason given when it was reversed. The cancelling entry stays in
+ * the ledger but is not shown on its own.
+ */
+function ReversedNote({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const dates = useDates();
+  const reversal = useQuery({
+    queryKey: ["transactions", "reversal", id],
+    queryFn: () => getMessage(`transactions/${id}`, TransactionSchema),
+  });
+  const when = reversal.data?.createdAt
+    ? dates.long(reversal.data.createdAt.slice(0, 10))
+    : "";
+  return (
+    <div className="card notice" id="transaction-reversed-note">
+      <div className="row-main">
+        <p className="t-headline">{t("reversedTitle")}</p>
+        <p className="t-subhead secondary">
+          {when ? t("reversedOn", { date: when }) : t("reversedHelp")}
+        </p>
+        {reversal.data?.note ? (
+          <p className="t-subhead" id="transaction-reversal-reason">
+            “{reversal.data.note}”
+          </p>
+        ) : null}
+      </div>
+    </div>
   );
 }

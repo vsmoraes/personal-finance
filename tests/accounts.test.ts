@@ -291,6 +291,68 @@ describe("personal accounts are private", () => {
       theme: "dark",
       dateFormat: "dd/MM/yyyy",
     });
+    // Colours are a person's own; a household keeps its own colours too.
+    const colours = await as(alice)({
+      method: "PATCH",
+      url: "/api/v1/preferences",
+      payload: {
+        language: "pt-BR",
+        theme: "dark",
+        dateFormat: "dd/MM/yyyy",
+        colorScheme: "custom:slate:150:vivid",
+        sameColorsEverywhere: true,
+      },
+    });
+    expect(colours.statusCode, colours.body).toBe(200);
+    expect(
+      JSON.parse((await as(alice)({ url: "/api/v1/preferences" })).body),
+    ).toMatchObject({
+      colorScheme: "custom:slate:150:vivid",
+      sameColorsEverywhere: true,
+    });
+    const householdColours = await as(
+      alice,
+      householdId,
+    )({
+      method: "PATCH",
+      url: "/api/v1/settings",
+      payload: { ...shared, colorScheme: "stone-teal" },
+    });
+    expect(householdColours.statusCode, householdColours.body).toBe(200);
+    expect((await settings(alice, householdId))["colorScheme"]).toBe(
+      "stone-teal",
+    );
+    expect((await settings(alice, alice.personal))["colorScheme"] ?? "").toBe(
+      "",
+    );
+    for (const colorScheme of [
+      "neon",
+      "custom:zinc:400:vivid",
+      "custom:mud:10:soft",
+    ]) {
+      const bad = await as(
+        alice,
+        householdId,
+      )({
+        method: "PATCH",
+        url: "/api/v1/settings",
+        payload: {
+          ...(await settings(alice, householdId)),
+          colorScheme,
+        },
+      });
+      expect(bad.statusCode, colorScheme).toBe(400);
+      expect(
+        (
+          await as(alice)({
+            method: "PATCH",
+            url: "/api/v1/preferences",
+            payload: { colorScheme },
+          })
+        ).statusCode,
+        colorScheme,
+      ).toBe(400);
+    }
     // Someone else's preferences are their own.
     const bob = await signIn("bob");
     expect(

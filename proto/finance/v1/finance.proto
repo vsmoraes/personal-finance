@@ -145,6 +145,10 @@ message Settings {
   // How amounts and numbers are written for this account, as a BCP 47 tag
   // such as pt-BR. Empty means each person's own language.
   string locale = 20 [(buf.validate.field).string.max_len = 35];
+  // The account's colours: a scheme ID such as slate-pink, or a custom
+  // scheme written as custom:<neutral>:<hue>:<vibrancy>. Empty uses the
+  // default for the kind of account. People can choose to ignore it.
+  string color_scheme = 21 [(buf.validate.field).string.max_len = 40];
 }
 // One person's preferences, the same in every account they open.
 message UserPreferences {
@@ -153,6 +157,12 @@ message UserPreferences {
   string theme = 2;
   // A date pattern such as dd/MM/yyyy; empty follows the language.
   string date_format = 3;
+  // This person's colours, written like Settings.color_scheme. Empty is the
+  // default, zinc-purple.
+  string color_scheme = 4 [(buf.validate.field).string.max_len = 40];
+  // Keep this person's colours in every account instead of switching to
+  // each account's own.
+  bool same_colors_everywhere = 5;
 }
 message Pagination {
   int32 page = 1;

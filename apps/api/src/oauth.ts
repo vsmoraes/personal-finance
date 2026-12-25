@@ -569,15 +569,15 @@ function page(title: string, body: string, extraHead: string) {
 <title>${escape(title)} · Personal Finance</title>
 ${extraHead}
 <style>
-  /* The app's design language: grey page, white grouped surface, green for what you tap. */
-  :root { color-scheme: light dark; --background:#f2f2f7; --surface:#fff; --label:#000; --secondary:rgba(60,60,67,.6); --separator:rgba(60,60,67,.29); --fill:rgba(118,118,128,.12); --action:#34c759; --action-text:#008932; }
-  @media (prefers-color-scheme: dark) { :root { --background:#000; --surface:#1c1c1e; --label:#fff; --secondary:rgba(235,235,245,.6); --separator:rgba(84,84,88,.6); --fill:rgba(118,118,128,.24); --action:#30d158; --action-text:#30d158; } }
+  /* The app's look, in its default colours: zinc neutrals, a deep structure colour and one purple accent for what you act on. */
+  :root { color-scheme: light dark; --background:#fafafc; --tint:#f4ecfe; --surface:#fff; --label:#18181d; --secondary:#57575d; --separator:#e4e4e8; --fill:#f3f4f8; --structure:#18181d; --action:#9833e6; --on-action:#fff; --action-text:#8c20d8; }
+  @media (prefers-color-scheme: dark) { :root { --background:#09090c; --tint:#1a1124; --surface:#18181d; --label:#f5f5f7; --secondary:#9e9ea4; --separator:#323238; --fill:#27272c; --structure:#e4e4e8; --action:#b364fc; --on-action:#100a18; --action-text:#c38efb; } }
   * { box-sizing: border-box; }
-  body { margin:0; min-height:100dvh; display:grid; place-items:center; padding:24px; background:var(--background); color:var(--label); font:17px/22px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
-  main { width:min(100%, 440px); padding:28px 24px; border-radius:26px; background:var(--surface); }
-  .mark { display:grid; place-items:center; width:60px; height:60px; border-radius:16px; background:var(--action); margin:0 0 18px; }
-  .mark::before { content:""; width:24px; height:24px; border-radius:6px; border:3px solid #fff; }
-  h1 { margin:0 0 12px; font-size:28px; line-height:34px; font-weight:700; }
+  body { margin:0; min-height:100dvh; display:grid; place-items:center; padding:24px; background:linear-gradient(180deg, var(--background) 0%, var(--background) 38%, var(--tint) 100%); color:var(--label); font:16px/22px Manrope, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width:min(100%, 440px); padding:28px 24px; border-radius:22px; background:var(--surface); box-shadow:0 14px 34px rgba(21,21,26,.1); }
+  .mark { display:grid; place-items:center; width:60px; height:60px; border-radius:18px; background:var(--structure); margin:0 0 18px; }
+  .mark::before { content:""; width:24px; height:24px; border-radius:6px; border:3px solid var(--action); }
+  h1 { margin:0 0 12px; font-size:28px; line-height:34px; font-weight:800; letter-spacing:-.3px; }
   .lead { margin:0 0 4px; font-size:17px; }
   .muted { color:var(--secondary); margin:0 0 16px; font-size:15px; line-height:20px; }
   .small { font-size:13px; line-height:18px; margin:16px 0 0; }
@@ -592,7 +592,7 @@ ${extraHead}
   .check { color:var(--action-text); font-weight:700; width:18px; text-align:center; }
   input[type=checkbox], input[type=radio] { width:20px; height:20px; margin:1px 0 0; accent-color:var(--action); }
   .actions { display:flex; gap:10px; justify-content:stretch; }
-  button { flex:1; height:50px; padding:0 18px; border-radius:25px; border:0; background:var(--action); color:#fff; font:600 17px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; cursor:pointer; }
+  button { flex:1; height:52px; padding:0 18px; border-radius:26px; border:0; background:var(--action); color:var(--on-action); font:800 16px Manrope, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; cursor:pointer; }
   button.secondary { background:var(--fill); color:var(--label); }
   button:focus-visible { outline:2px solid var(--action); outline-offset:2px; }
 </style>

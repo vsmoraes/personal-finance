@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { ReportResponseSchema } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
 import {
@@ -23,7 +24,6 @@ import {
   usePeriod,
 } from "../shared/period.tsx";
 import { ErrorNotice } from "../shared/ui.tsx";
-import { NetBars, YearBars } from "../ui/charts.tsx";
 import {
   ButtonLink,
   Card,
@@ -33,12 +33,20 @@ import {
   ProgressBar,
   Row,
   Section,
+  Segmented,
   SkeletonChart,
   SkeletonFigures,
   SkeletonList,
 } from "../ui/components.tsx";
-import { Icon } from "../ui/icons.tsx";
-import { Menu } from "../ui/overlays.tsx";
+import {
+  DayHeatmap,
+  HeatLegend,
+  MonthBars,
+  SavingsLine,
+  Spark,
+  SplitBar,
+} from "../ui/report-charts.tsx";
+import { todayIn } from "./month.ts";
 import { AccountButton, PeriodTitle } from "./shell.tsx";
 
 function useReport(kind: "monthly" | "categories", year: number, month = 0) {
@@ -54,9 +62,10 @@ function useReport(kind: "monthly" | "categories", year: number, month = 0) {
 }
 
 /**
- * What actually happened in a year: totals, money in against spending, what
- * was saved each month, every month in a table with its budget, and where
- * the money went. Plan looks ahead; Reports looks back.
+ * What actually happened in a year: four totals against the year before,
+ * then money in against spending month by month, where it went, how much
+ * of it was kept, and the chosen month day by day. Plan looks ahead;
+ * Reports looks back.
  */
 export function ReportsPage() {
   const { t, i18n } = useTranslation();
@@ -69,64 +78,178 @@ export function ReportsPage() {
   const [params, setParams] = useSearchParams();
   const year = Number(params.get("year")) || now.year;
   const monthly = useReport("monthly", year);
+  const previous = useReport("monthly", year - 1);
   const byCategory = useReport("categories", year);
+  const byCategoryBefore = useReport("categories", year - 1);
   const categories = useResources("categories").data?.categories ?? [];
   const thisMonth = periodKey(now);
   // Months still to come have nothing to report yet.
   const rows = (monthly.data?.rows ?? []).filter((row) => row.key <= thisMonth);
+  const [picked, setPicked] = useState<number>();
+  const [view, setView] = useState<"chart" | "table">("chart");
+  const [pickedDay, setPickedDay] = useState<number>();
+  const selected = Math.min(picked ?? rows.length - 1, rows.length - 1);
+  const chosen = rows[Math.max(0, selected)];
+  const [chosenYear = year, chosenMonth = 1] = (chosen?.key ?? "")
+    .split("-")
+    .map(Number);
+  const daily = useMonthDaily(chosenYear, chosenMonth, Boolean(chosen));
   const totals = monthly.data?.totals;
   const letters = rows.map((row) =>
     monthName(row.key, i18n.language).slice(0, 1),
   );
+  const long = (key: string) => monthName(key, i18n.language, "long");
   const signed = (minor: bigint) => `${minor < 0n ? "−" : "+"}${plain(minor)}`;
+  const percent = (value: number) =>
+    `${value.toLocaleString(i18n.language, { maximumFractionDigits: 1 })}%`;
+  const rateOf = (income: bigint, net: bigint) =>
+    income > 0n ? Number((net * 10000n) / income) / 100 : 0;
   const rate = totals?.savingsRate
-    ? `${(Number(totals.savingsRate) / 100).toLocaleString(i18n.language, { maximumFractionDigits: 1 })}%`
+    ? percent(Number(totals.savingsRate) / 100)
     : "—";
+  // The same months of the year before, so a year in progress compares fairly.
+  const before = (previous.data?.rows ?? []).filter((row) =>
+    rows.some((current) => current.key.slice(5) === row.key.slice(5)),
+  );
+  const sum = (
+    list: typeof rows,
+    pick: (row: (typeof rows)[number]) => bigint,
+  ) => list.reduce((total, row) => total + pick(row), 0n);
+  const change = (now: bigint, then: bigint) =>
+    then === 0n
+      ? undefined
+      : Number(((now - then) * 1000n) / (then < 0n ? -then : then)) / 10;
+  const hasBefore = before.some((row) => row.income || row.expenses);
+  const tiles = [
+    {
+      id: "reports-income",
+      label: t("moneyIn"),
+      value: money(totals?.income ?? 0n),
+      change: change(
+        sum(rows, (r) => r.income),
+        sum(before, (r) => r.income),
+      ),
+      goodUp: true,
+      spark: rows.map((row) => toMajor(row.income, currency)),
+    },
+    {
+      id: "reports-expenses",
+      label: t("spent"),
+      value: money(totals?.expenses ?? 0n),
+      change: change(
+        sum(rows, (r) => r.expenses),
+        sum(before, (r) => r.expenses),
+      ),
+      goodUp: false,
+      spark: rows.map((row) => toMajor(row.expenses, currency)),
+      color: "var(--accent)",
+    },
+    {
+      id: "reports-net",
+      label: t("netSaved"),
+      value: money(totals?.netSavings ?? 0n),
+      alert: (totals?.netSavings ?? 0n) < 0n,
+      change: change(
+        sum(rows, (r) => r.netSavings),
+        sum(before, (r) => r.netSavings),
+      ),
+      goodUp: true,
+      spark: rows.map((row) => toMajor(row.netSavings, currency)),
+    },
+    {
+      id: "reports-rate",
+      label: t("savingsRate"),
+      value: rate,
+      change: hasBefore
+        ? rateOf(
+            sum(rows, (r) => r.income),
+            sum(rows, (r) => r.netSavings),
+          ) -
+          rateOf(
+            sum(before, (r) => r.income),
+            sum(before, (r) => r.netSavings),
+          )
+        : undefined,
+      points: true,
+      goodUp: true,
+      spark: rows.map((row) => rateOf(row.income, row.netSavings)),
+    },
+  ];
   const spending = (byCategory.data?.rows ?? [])
     .filter((row) => row.expenses > 0n)
     .sort((a, b) => (a.expenses > b.expenses ? -1 : 1));
-  const largest = spending[0]?.expenses ?? 1n;
-  const status = (budget: bigint | undefined, variance: bigint | undefined) =>
-    budget === undefined || budget === 0n
-      ? "—"
-      : (variance ?? 0n) < 0n
-        ? t("moneyOver", { amount: plain(-(variance ?? 0n)) })
-        : t("moneyLeft", { amount: plain(variance ?? 0n) });
+  const spentTotal = spending.reduce((total, row) => total + row.expenses, 0n);
+  const top = spending.slice(0, 8);
+  const rest = spending
+    .slice(8)
+    .reduce((total, row) => total + row.expenses, 0n);
+  const lastYear = (key: string) =>
+    byCategoryBefore.data?.rows.find((row) => row.key === key)?.expenses;
+  const rates = rows.map((row) => rateOf(row.income, row.netSavings));
+  const average = rateOf(totals?.income ?? 0n, totals?.netSavings ?? 0n) || 0;
+  const dayValues = (daily.data?.rows ?? []).map((row) =>
+    toMajor(row.expenses, currency),
+  );
+  const isNow = chosen?.key === thisMonth;
+  const lastDay = isNow ? todayIn(settings?.timezone) : dayValues.length;
+  const biggest = dayValues
+    .slice(0, lastDay)
+    .reduce((best, value, i, all) => (value > (all[best] ?? 0) ? i : best), 0);
+  const dayShown = Math.min(pickedDay ?? biggest, Math.max(0, lastDay - 1));
+  const weekStart = settings?.firstDayOfWeek ?? 1;
+  const firstWeekday =
+    (new Date(Date.UTC(chosenYear, chosenMonth - 1, 1)).getUTCDay() -
+      weekStart +
+      7) %
+    7;
+  const weekdays = Array.from({ length: 7 }, (_, i) =>
+    new Intl.DateTimeFormat(i18n.language, {
+      weekday: "narrow",
+      timeZone: "UTC",
+    }).format(new Date(Date.UTC(2024, 0, 7 + ((weekStart + i) % 7)))),
+  );
+  const dayLabel = (i: number) =>
+    new Intl.DateTimeFormat(i18n.language, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    }).format(new Date(Date.UTC(chosenYear, chosenMonth - 1, i + 1)));
+  const noSpend = dayValues
+    .slice(0, lastDay)
+    .filter((value) => value === 0).length;
+  const pickMonth = (index: number) => {
+    setPicked(index);
+    setPickedDay(undefined);
+  };
+  const years = [3, 2, 1, 0].map((step) => now.year - step);
   return (
     <Page
       id="page-reports"
-      title={t("reports")}
-      titleControl={
-        <div>
-          <h1 className="t-large-title">{t("reports")}</h1>
-          <Menu
-            id="reports-year"
-            label={t("year")}
-            align="start"
-            trigger={(props) => (
-              <button
-                {...props}
-                type="button"
-                id="reports-year-button"
-                className="text-button period-button"
-                aria-label={`${t("year")}: ${year}`}
-              >
-                {year}
-                <Icon name="chevronDown" size={14} weight={2.6} />
-              </button>
-            )}
-            entries={[0, -1, -2, -3].map((step) => ({
-              id: `reports-year-${now.year + step}`,
-              label: String(now.year + step),
-              checked: year === now.year + step,
-              onSelect: () =>
-                setParams(step ? { year: String(now.year + step) } : {}, {
+      hero={
+        <div className="year-pills" role="radiogroup" aria-label={t("year")}>
+          {years.map((option) => (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              id={`reports-year-${option}`}
+              aria-checked={option === year}
+              onClick={() => {
+                setPicked(undefined);
+                setParams(option === now.year ? {} : { year: String(option) }, {
                   replace: true,
-                }),
-            }))}
-          />
+                });
+              }}
+            >
+              {option}
+            </button>
+          ))}
         </div>
       }
+      overlap
+      wide
+      title={t("reports")}
       toolbar={<AccountButton />}
     >
       {monthly.error ? (
@@ -141,123 +264,187 @@ export function ReportsPage() {
         </>
       ) : (
         <>
-          <Card id="reports-totals">
-            <div className="figure-grid is-two-by-two">
-              <div className="figure" id="reports-income">
-                <span className="t-subhead secondary">{t("moneyIn")}</span>
-                <span className="money">{money(totals?.income ?? 0n)}</span>
-              </div>
-              <div className="figure" id="reports-expenses">
-                <span className="t-subhead secondary">{t("spent")}</span>
-                <span className="money">{money(totals?.expenses ?? 0n)}</span>
-              </div>
-              <div className="figure" id="reports-net">
-                <span className="t-subhead secondary">{t("netSaved")}</span>
-                <span
-                  className={`money ${(totals?.netSavings ?? 0n) < 0n ? "is-alert" : ""}`}
+          <div className="tiles is-full" id="reports-totals">
+            {tiles.map((tile) => {
+              const good =
+                tile.change !== undefined && tile.change >= 0 === tile.goodUp;
+              return (
+                <article
+                  key={tile.id}
+                  className="tile-card glass-strong"
+                  id={tile.id}
                 >
-                  {money(totals?.netSavings ?? 0n)}
-                </span>
-              </div>
-              <div className="figure" id="reports-rate">
-                <span className="t-subhead secondary">{t("savingsRate")}</span>
-                <span className="money">{rate}</span>
-              </div>
-            </div>
-          </Card>
-          <Section title={t("moneyInAndSpent")} id="report-cashflow-chart">
-            <Card>
-              <YearBars
-                label={t("yearBarsLabel", { year })}
-                months={letters}
-                income={rows.map((row) => toMajor(row.income, currency))}
-                expenses={rows.map((row) => toMajor(row.expenses, currency))}
-                actual={rows.map(() => true)}
-                format={compact}
-              />
-              <div className="legend t-footnote secondary">
-                <span>
-                  <i className="legend-swatch is-income" />
-                  {t("moneyIn")}
-                </span>
-                <span>
-                  <i className="legend-swatch is-expense" />
-                  {t("spent")}
-                </span>
-              </div>
-            </Card>
-          </Section>
-          <Section title={t("netSavedByMonth")} id="report-savings-chart">
-            <Card>
-              <NetBars
-                label={t("netBarsLabel", { year })}
-                months={letters}
-                values={rows.map((row) => toMajor(row.netSavings, currency))}
-                actual={rows.map(() => true)}
-                format={compact}
-              />
-            </Card>
-          </Section>
-          <Section
-            title={t("monthByMonth")}
-            id="report-month-table"
-            footer={t("monthTableHelp")}
-          >
-            <div className="card table-card">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t("month")}</th>
-                    <th scope="col">{t("moneyIn")}</th>
-                    <th scope="col">{t("spent")}</th>
-                    <th scope="col">{t("netSaved")}</th>
-                    <th scope="col">{t("budget")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.key} id={`report-month-${row.key}`}>
-                      <th scope="row">
-                        {monthName(row.key, i18n.language, "long")}
-                      </th>
-                      <td>{plain(row.income)}</td>
-                      <td>{plain(row.expenses)}</td>
-                      <td className={row.netSavings < 0n ? "is-alert" : ""}>
-                        {signed(row.netSavings)}
-                      </td>
-                      <td
-                        className={
-                          (row.variance ?? 0n) < 0n ? "is-alert" : "secondary"
-                        }
+                  <span className="tile-card-head">
+                    <span>{tile.label}</span>
+                    {tile.change !== undefined ? (
+                      <span
+                        className={`change-pill ${good ? "is-good" : "is-bad"}`}
+                        title={t("comparedWith", { year: year - 1 })}
                       >
-                        {status(row.budget, row.variance)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <th scope="row">{t("totalYear")}</th>
-                    <td>{plain(totals?.income ?? 0n)}</td>
-                    <td>{plain(totals?.expenses ?? 0n)}</td>
-                    <td
-                      className={
-                        (totals?.netSavings ?? 0n) < 0n ? "is-alert" : ""
-                      }
-                    >
-                      {signed(totals?.netSavings ?? 0n)}
-                    </td>
-                    <td
-                      className={
-                        (totals?.variance ?? 0n) < 0n ? "is-alert" : "secondary"
-                      }
-                    >
-                      {status(totals?.budget, totals?.variance)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+                        {tile.change > 0 ? "+" : tile.change < 0 ? "−" : ""}
+                        {Math.abs(tile.change).toLocaleString(i18n.language, {
+                          maximumFractionDigits: 1,
+                        })}
+                        {tile.points ? " pp" : "%"}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span
+                    className={`money tile-card-value ${tile.alert ? "is-alert" : ""}`}
+                  >
+                    {tile.value}
+                  </span>
+                  <Spark
+                    values={tile.spark}
+                    {...(tile.color ? { color: tile.color } : {})}
+                  />
+                </article>
+              );
+            })}
+          </div>
+          <Section
+            title={t("moneyInAndSpent")}
+            id="report-cashflow-chart"
+            trailing={
+              <Segmented
+                id="report-cashflow-view"
+                label={t("showAs")}
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: "chart", label: t("chart") },
+                  { value: "table", label: t("table") },
+                ]}
+              />
+            }
+          >
+            <Card>
+              {view === "chart" ? (
+                <>
+                  {chosen ? (
+                    <div className="chosen-month" id="report-chosen-month">
+                      <div>
+                        <span className="t-footnote secondary">
+                          {long(chosen.key)} {chosenYear}
+                        </span>
+                        <span
+                          className={`money chosen-month-net ${chosen.netSavings < 0n ? "is-alert" : "is-highlight"}`}
+                        >
+                          {money(
+                            chosen.netSavings < 0n
+                              ? -chosen.netSavings
+                              : chosen.netSavings,
+                          )}{" "}
+                          <span className="t-footnote secondary">
+                            {chosen.netSavings < 0n
+                              ? t("moreOutThanIn")
+                              : t("savedWord")}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="legend is-stacked">
+                        <span>
+                          <i className="legend-swatch is-income" />
+                          {t("moneyIn")}{" "}
+                          <strong className="money">
+                            {money(chosen.income)}
+                          </strong>
+                        </span>
+                        <span>
+                          <i className="legend-swatch is-expense" />
+                          {t("spent")}{" "}
+                          <strong className="money">
+                            {money(chosen.expenses)}
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+                  ) : null}
+                  <MonthBars
+                    label={t("yearBarsLabel", { year })}
+                    months={letters}
+                    income={rows.map((row) => toMajor(row.income, currency))}
+                    expenses={rows.map((row) =>
+                      toMajor(row.expenses, currency),
+                    )}
+                    selected={selected}
+                    onSelect={pickMonth}
+                    describe={(i) =>
+                      t("monthBarLabel", {
+                        month: long(rows[i]?.key ?? ""),
+                        income: money(rows[i]?.income ?? 0n),
+                        spent: money(rows[i]?.expenses ?? 0n),
+                      })
+                    }
+                    format={compact}
+                  />
+                </>
+              ) : (
+                <div className="table-card" id="report-month-table">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">{t("month")}</th>
+                        <th scope="col">{t("moneyIn")}</th>
+                        <th scope="col">{t("spent")}</th>
+                        <th scope="col">{t("netSaved")}</th>
+                        <th scope="col">{t("budget")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr key={row.key} id={`report-month-${row.key}`}>
+                          <th scope="row">{long(row.key)}</th>
+                          <td>{plain(row.income)}</td>
+                          <td>{plain(row.expenses)}</td>
+                          <td
+                            className={
+                              row.netSavings < 0n ? "is-alert" : "is-highlight"
+                            }
+                          >
+                            {signed(row.netSavings)}
+                          </td>
+                          <td
+                            className={
+                              (row.variance ?? 0n) < 0n
+                                ? "is-alert"
+                                : "secondary"
+                            }
+                          >
+                            {budgetStatus(row.budget, row.variance)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <th scope="row">{t("totalYear")}</th>
+                        <td>{plain(totals?.income ?? 0n)}</td>
+                        <td>{plain(totals?.expenses ?? 0n)}</td>
+                        <td
+                          className={
+                            (totals?.netSavings ?? 0n) < 0n
+                              ? "is-alert"
+                              : "is-highlight"
+                          }
+                        >
+                          {signed(totals?.netSavings ?? 0n)}
+                        </td>
+                        <td
+                          className={
+                            (totals?.variance ?? 0n) < 0n
+                              ? "is-alert"
+                              : "secondary"
+                          }
+                        >
+                          {budgetStatus(totals?.budget, totals?.variance)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              )}
+            </Card>
           </Section>
         </>
       )}
@@ -277,34 +464,94 @@ export function ReportsPage() {
         {byCategory.isPending ? (
           <SkeletonList rows={4} bars label={t("loading")} />
         ) : spending.length ? (
-          <List tiles id="report-category-spending">
-            {spending.slice(0, 8).map((row) => {
-              const category = categories.find((c) => c.id === row.key);
-              return (
-                <Row
-                  key={row.key}
-                  wrap
-                  to={`/transactions?period=${year}&categoryId=${row.key}`}
-                  leading={<CategoryTile category={category} />}
-                  title={categoryName(category, t)}
-                  trailing={
-                    <span className="row-amount money">
+          <div className="card where" id="report-category-spending">
+            <div className="where-head">
+              <span className="t-footnote secondary money">
+                {t("spentInYear", { amount: money(spentTotal), year })}
+              </span>
+            </div>
+            <SplitBar
+              label={t("splitLabel", {
+                parts: top
+                  .map(
+                    (row) =>
+                      `${categoryName(
+                        categories.find((c) => c.id === row.key),
+                        t,
+                      )} ${Math.round(Number((row.expenses * 100n) / (spentTotal || 1n)))}%`,
+                  )
+                  .join(", "),
+              })}
+              parts={[
+                ...top.map((row) => ({
+                  key: row.key,
+                  value: toMajor(row.expenses, currency),
+                  color: categoryColor(
+                    categories.find((c) => c.id === row.key),
+                  ),
+                })),
+                ...(rest > 0n
+                  ? [
+                      {
+                        key: "rest",
+                        value: toMajor(rest, currency),
+                        color: "var(--cat-gray)",
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+            <div className="where-rows">
+              {top.map((row) => {
+                const category = categories.find((c) => c.id === row.key);
+                const then = lastYear(row.key);
+                const delta = then ? change(row.expenses, then) : undefined;
+                return (
+                  <Link
+                    key={row.key}
+                    className="where-row"
+                    to={`/transactions?period=${year}&categoryId=${row.key}`}
+                  >
+                    <i
+                      style={{ background: categoryColor(category) }}
+                      aria-hidden
+                    />
+                    <span className="where-name">
+                      {categoryName(category, t)}
+                    </span>
+                    {delta !== undefined ? (
+                      <span
+                        className={`where-change ${delta > 4 ? "is-alert" : delta < -4 ? "is-good" : "secondary"}`}
+                        aria-label={t("changeFromYear", {
+                          change: `${delta > 0 ? "+" : ""}${Math.round(delta)}%`,
+                          year: year - 1,
+                        })}
+                      >
+                        {delta > 0 ? "▲" : delta < 0 ? "▼" : ""}{" "}
+                        {Math.abs(Math.round(delta))}%
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="money where-amount">
                       {plain(row.expenses)}
                     </span>
-                  }
-                  below={
-                    <span className="row-full">
-                      <ProgressBar
-                        used={Number(row.expenses)}
-                        limit={Number(largest)}
-                        color={categoryColor(category)}
-                      />
+                    <span className="money where-share secondary">
+                      {Math.round(
+                        Number((row.expenses * 100n) / (spentTotal || 1n)),
+                      )}
+                      %
                     </span>
-                  }
-                />
-              );
-            })}
-          </List>
+                  </Link>
+                );
+              })}
+            </div>
+            {byCategoryBefore.data?.rows.length ? (
+              <p className="t-footnote secondary">
+                {t("comparedWith", { year: year - 1 })}
+              </p>
+            ) : null}
+          </div>
         ) : (
           <Card>
             <EmptyState
@@ -315,8 +562,110 @@ export function ReportsPage() {
           </Card>
         )}
       </Section>
+      {rows.length ? (
+        <Section
+          title={t("savingsRate")}
+          id="report-savings-chart"
+          trailing={
+            <span className="t-footnote secondary">
+              {t("averageRate", { rate: percent(Math.round(average)) })}
+            </span>
+          }
+        >
+          <Card>
+            <SavingsLine
+              label={t("savingsLineLabel", {
+                year,
+                rate: percent(Math.round(average)),
+              })}
+              months={letters}
+              rates={rates}
+              average={average}
+              selected={selected}
+              onSelect={pickMonth}
+              describe={(i) =>
+                t("savingsDotLabel", {
+                  month: long(rows[i]?.key ?? ""),
+                  rate: percent(Math.round(rates[i] ?? 0)),
+                })
+              }
+            />
+          </Card>
+        </Section>
+      ) : null}
+      {chosen ? (
+        <Section
+          title={t("dayByDay", { month: long(chosen.key) })}
+          id="report-days"
+          trailing={
+            <span className="t-footnote secondary">
+              {t("noSpendDays", { count: noSpend })}
+            </span>
+          }
+        >
+          <Card>
+            {daily.isPending ? (
+              <SkeletonChart label={t("loading")} />
+            ) : (
+              <>
+                <DayHeatmap
+                  weekdays={weekdays}
+                  firstWeekday={firstWeekday}
+                  values={dayValues}
+                  lastDay={lastDay}
+                  selected={dayShown}
+                  onSelect={setPickedDay}
+                  describe={(i) =>
+                    `${dayLabel(i)}: ${
+                      (dayValues[i] ?? 0) > 0
+                        ? money(daily.data?.rows[i]?.expenses ?? 0n)
+                        : t("nothingSpent")
+                    }`
+                  }
+                />
+                <div className="heat-foot">
+                  <span className="t-subhead" id="report-day-detail">
+                    <strong>{dayLabel(dayShown)}</strong>{" "}
+                    <span className="money is-highlight">
+                      {(dayValues[dayShown] ?? 0) > 0
+                        ? money(daily.data?.rows[dayShown]?.expenses ?? 0n)
+                        : t("nothingSpent")}
+                    </span>
+                  </span>
+                  <HeatLegend less={t("heatLess")} more={t("heatMore")} />
+                </div>
+              </>
+            )}
+          </Card>
+        </Section>
+      ) : null}
     </Page>
   );
+
+  function budgetStatus(
+    budget: bigint | undefined,
+    variance: bigint | undefined,
+  ) {
+    return budget === undefined || budget === 0n
+      ? "—"
+      : (variance ?? 0n) < 0n
+        ? t("moneyOver", { amount: plain(-(variance ?? 0n)) })
+        : t("moneyLeft", { amount: plain(variance ?? 0n) });
+  }
+}
+
+/** One month's days, for the calendar. */
+function useMonthDaily(year: number, month: number, enabled: boolean) {
+  const currency = useSettings().data?.defaultCurrency ?? "EUR";
+  return useQuery({
+    queryKey: ["report", "daily", year, month, "", currency],
+    enabled,
+    queryFn: () =>
+      getMessage(
+        `reports/daily?year=${year}&month=${month}&currencyCode=${currency}`,
+        ReportResponseSchema,
+      ),
+  });
 }
 
 /** Every expense category for a month or a year, against its budget. */
@@ -418,7 +767,7 @@ export function CategoryReport() {
                         <ProgressBar
                           used={Number(row.budgetedExpenses)}
                           limit={Number(budget)}
-                          color={categoryColor(category)}
+                          color="var(--brand)"
                         />
                       </span>
                     ) : category?.budgetable && period.month ? (

@@ -227,10 +227,18 @@
   color: var(--label-secondary);
 }
 
-/* Ledger: a reversed transaction's amount is struck through. */
-.row-amount.is-reversed {
+/*
+ * Ledger: a reversed transaction shows once, struck through, with its
+ * cancelling entry hidden. Its name and amount are crossed out and quiet.
+ */
+.row-amount.is-income {
+  color: var(--brand-text);
+}
+.row-amount.is-reversed,
+.row.is-reversed .row-title {
   color: var(--label-secondary);
   text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
 }
 
 /* The top of a saved transaction. */
@@ -281,4 +289,9 @@
 .data-table th,
 .data-table td {
   padding: 11px 12px;
+}
+#transaction-detail-amount.is-reversed .money-hero {
+  color: var(--label-secondary);
+  text-decoration: line-through;
+  text-decoration-thickness: 3px;
 }

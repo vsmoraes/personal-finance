@@ -17,12 +17,21 @@ import { Imports } from "./features/imports.tsx";
 import { PlanPage } from "./features/plan.tsx";
 import { CategoryReport, ReportsPage } from "./features/reports.tsx";
 import { SettingsPage } from "./features/settings.tsx";
-import { type EntryApi, EntryContext, TabBar } from "./features/shell.tsx";
+import {
+  type EntryApi,
+  EntryContext,
+  Sidebar,
+  TabBar,
+} from "./features/shell.tsx";
 import { Summary } from "./features/summary.tsx";
 import { TransactionDetail } from "./features/transaction-detail.tsx";
-import { TransactionSheet } from "./features/transaction-sheet.tsx";
+import {
+  type EntryPreset,
+  takeDraft,
+  TransactionSheet,
+} from "./features/transaction-sheet.tsx";
 import { Transactions } from "./features/transactions.tsx";
-import { AccountProvider } from "./shared/accounts.tsx";
+import { AccountProvider, useAccounts } from "./shared/accounts.tsx";
 import {
   saveMessage,
   usePreferences,
@@ -37,6 +46,7 @@ import {
 } from "./shared/auth.tsx";
 import { ErrorNotice, NotFound } from "./shared/ui.tsx";
 import { SkeletonScreen } from "./ui/components.tsx";
+import { applyScheme, effectiveScheme } from "./ui/scheme.ts";
 
 export function App() {
   const session = useQuery({
@@ -120,13 +130,18 @@ function AuthenticatedApp({ user }: { user: AuthUser }) {
     document.title = t("appName");
   }, [preferences.data?.language, i18n, i18n.language, t]);
   const dark = isDark(preferences.data?.theme, systemDark);
+  const { current } = useAccounts();
+  const scheme = effectiveScheme({
+    personal: preferences.data?.colorScheme ?? "",
+    account: settings.data?.colorScheme ?? "",
+    accountKind: current.kind,
+    sameEverywhere: preferences.data?.sameColorsEverywhere ?? false,
+  });
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
-    document
-      .querySelector('meta[name="theme-color"]')
-      ?.setAttribute("content", dark ? "#000000" : "#f2f2f7");
+    applyScheme(scheme, dark);
     return () => document.documentElement.classList.remove("dark");
-  }, [dark]);
+  }, [dark, scheme]);
   if (settings.isPending) return <SkeletonScreen label={t("loading")} />;
   if (settings.error)
     return (
@@ -142,10 +157,14 @@ function AuthenticatedApp({ user }: { user: AuthUser }) {
 
 function Workspace({ user }: { user: AuthUser }) {
   const location = useLocation();
+  // An entry carried over from another account opens again after the switch.
   const [entry, setEntry] = useState<{
     open: boolean;
-    preset?: { categoryId?: string };
-  }>({ open: false });
+    preset?: EntryPreset;
+  }>(() => {
+    const draft = takeDraft();
+    return draft ? { open: true, preset: { draft } } : { open: false };
+  });
   const [detail, setDetail] = useState<Transaction>();
   const api = useMemo<EntryApi>(
     () => ({
@@ -200,6 +219,7 @@ function Workspace({ user }: { user: AuthUser }) {
         <Route path="*" element={<NotFound />} />
       </Routes>
       <TabBar />
+      <Sidebar />
       <TransactionSheet
         open={entry.open}
         preset={entry.preset}

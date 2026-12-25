@@ -1,11 +1,16 @@
 import { create } from "@bufbuild/protobuf";
-import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+} from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 
 import {
-  ReportResponseSchema,
   TransactionSchema,
   TransactionType,
 } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
@@ -14,13 +19,16 @@ import { money } from "../../../../packages/domain/src/money.ts";
 import { useAccounts } from "../shared/accounts.tsx";
 import {
   categoryName,
-  getMessage,
   saveMessage,
   useRefresh,
   useResources,
   useSettings,
 } from "../shared/api.ts";
-import { CategoryTile } from "../shared/category-icons.tsx";
+import {
+  categoryAppearance,
+  categoryColor,
+  CategoryTile,
+} from "../shared/category-icons.tsx";
 import { FieldRow } from "../shared/forms.tsx";
 import {
   currencySymbol,
@@ -28,10 +36,13 @@ import {
   useMoney,
   useNumberLocale,
 } from "../shared/money.tsx";
+import { monthName } from "../shared/period.tsx";
 import { ErrorNotice } from "../shared/ui.tsx";
-import { List, Segmented, Select, Switch } from "../ui/components.tsx";
+import { List, Select, Switch } from "../ui/components.tsx";
+import { Icon } from "../ui/icons.tsx";
 import { Sheet } from "../ui/overlays.tsx";
 import { useToast } from "../ui/overlays.tsx";
+import { todayIn, useReport } from "./month.ts";
 
 type Values = {
   date: string;
@@ -41,11 +52,45 @@ type Values = {
   note: string;
   includeInBudget: boolean;
 };
+type Kind = "expense" | "income";
+
+/** What the add sheet starts with: a kind, a category, or a carried draft. */
+export type EntryPreset = {
+  categoryId?: string;
+  kind?: Kind;
+  draft?: Draft;
+};
+/** An entry being moved to another account: kept while the app switches. */
+export type Draft = Omit<Values, "categoryId" | "includeInBudget"> & {
+  kind: Kind;
+  categorySlug: string;
+  includeInBudget: boolean;
+};
+
+const draftKey = "finance.add-draft";
+/** A draft saved just before switching account, taken once. */
+export function takeDraft(): Draft | undefined {
+  try {
+    const text = sessionStorage.getItem(draftKey);
+    sessionStorage.removeItem(draftKey);
+    return text ? (JSON.parse(text) as Draft) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function keepDraft(draft: Draft) {
+  try {
+    sessionStorage.setItem(draftKey, JSON.stringify(draft));
+  } catch {
+    // Private browsing: the switch still happens, the entry starts over.
+  }
+}
 
 /**
- * Adding a transaction. The amount comes first and largest; the category
- * decides whether it is money in or out. Saved transactions are a ledger and
- * open in TransactionDetail instead.
+ * Adding a transaction. Money out or in first, then the amount, largest. A
+ * card shows what the entry does to its budget before it is saved. The
+ * account it goes into is named at the top and can be changed there.
+ * Saved transactions are a ledger and open in TransactionDetail instead.
  */
 export function TransactionSheet({
   open,
@@ -53,45 +98,27 @@ export function TransactionSheet({
   onClose,
 }: {
   open: boolean;
-  preset?: { categoryId?: string } | undefined;
+  preset?: EntryPreset | undefined;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const { accounts, current } = useAccounts();
   const formId = useId();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>();
-  const [valid, setValid] = useState(false);
+  const [draft, setDraft] = useState<Draft>();
   return (
     <Sheet
       id="transaction-sheet"
       open={open}
       onClose={onClose}
       title={t("newTransaction")}
-      {...(accounts.length > 1
-        ? {
-            context:
-              current.kind === "personal" ? t("personalAccount") : current.name,
-          }
-        : {})}
       closeId="sheet-close"
       closeLabel={t("cancel")}
-      confirm={{
-        label: t("add"),
-        id: "transaction-form-create",
-        form: formId,
-        disabled: !valid,
-        loading: busy,
-      }}
+      header={<AccountChip draft={draft} />}
     >
       {open ? (
         <TransactionForm
           formId={formId}
           preset={preset}
-          error={error}
-          setError={setError}
-          setBusy={setBusy}
-          setValid={setValid}
+          onDraft={setDraft}
           onSaved={onClose}
         />
       ) : null}
@@ -99,30 +126,70 @@ export function TransactionSheet({
   );
 }
 
+/** "Adding to Personal". With more than one account, it switches the entry. */
+function AccountChip({ draft }: { draft: Draft | undefined }) {
+  const { t } = useTranslation();
+  const { accounts, current, switchTo } = useAccounts();
+  const name = (kind: string, accountName: string) =>
+    kind === "personal" ? t("personalAccount") : accountName;
+  const inner = (
+    <>
+      <span className="account-chip-card" aria-hidden />
+      <span className="account-chip-text">
+        <span>{t("addingTo")}</span>
+        <strong>{name(current.kind, current.name)}</strong>
+      </span>
+    </>
+  );
+  if (accounts.length < 2)
+    return (
+      <span className="account-chip" id="transaction-account">
+        {inner}
+      </span>
+    );
+  return (
+    <label className="account-chip is-choice" id="transaction-account">
+      {inner}
+      <Icon name="chevronDown" size={14} weight={2.6} />
+      <select
+        aria-label={t("account")}
+        value={current.id}
+        onChange={(event) => {
+          if (draft) keepDraft(draft);
+          switchTo(event.target.value);
+        }}
+      >
+        {accounts.map((account) => (
+          <option key={account.id} value={account.id}>
+            {name(account.kind, account.name)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function TransactionForm({
   formId,
   preset,
-  error,
-  setError,
-  setBusy,
-  setValid,
+  onDraft,
   onSaved,
 }: {
   formId: string;
-  preset: { categoryId?: string } | undefined;
-  error: unknown;
-  setError: (error: unknown) => void;
-  setBusy: (busy: boolean) => void;
-  setValid: (valid: boolean) => void;
+  preset: EntryPreset | undefined;
+  onDraft: (draft: Draft) => void;
   onSaved: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const settings = useSettings().data;
+  const { current } = useAccounts();
   const categoryData = useResources("categories").data?.categories;
   const categories = useMemo(() => categoryData ?? [], [categoryData]);
   const refresh = useRefresh("transactions");
   const toast = useToast();
   const [idempotency] = useState(() => crypto.randomUUID());
+  const [error, setError] = useState<unknown>();
+  const [busy, setBusy] = useState(false);
   const currency = settings?.defaultCurrency ?? "EUR";
   const show = useMoney(currency);
   const numberLocale = useNumberLocale();
@@ -132,34 +199,55 @@ function TransactionForm({
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
+  const carried = preset?.draft;
+  const carriedCategory = carried
+    ? categories.find((c) => c.slug === carried.categorySlug)?.id
+    : undefined;
   const form = useForm<Values>({
     mode: "onChange",
     defaultValues: {
-      date: today,
-      categoryId: preset?.categoryId ?? "",
-      amount: "",
-      counterparty: "",
-      note: "",
-      includeInBudget: true,
+      date: carried?.date ?? today,
+      categoryId: carriedCategory ?? preset?.categoryId ?? "",
+      amount: carried?.amount ?? "",
+      counterparty: carried?.counterparty ?? "",
+      note: carried?.note ?? "",
+      includeInBudget: carried?.includeInBudget ?? true,
     },
   });
-  const [categoryId, amountText, date] = useWatch({
-    control: form.control,
-    name: ["categoryId", "amount", "date"],
-  });
+  // Categories load after the form when the draft came from another account.
+  useEffect(() => {
+    if (carriedCategory && !form.getValues("categoryId"))
+      form.setValue("categoryId", carriedCategory);
+  }, [carriedCategory, form]);
+  const [categoryId, amountText, date, counterparty, note, includeInBudget] =
+    useWatch({
+      control: form.control,
+      name: [
+        "categoryId",
+        "amount",
+        "date",
+        "counterparty",
+        "note",
+        "includeInBudget",
+      ],
+    });
   const selected = categories.find(
     (c) => c.id === categoryId || c.slug === categoryId,
   );
-  const [kindChoice, setKindChoice] = useState(TransactionType.EXPENSE);
-  const kind = selected?.type ?? kindChoice;
-  const ofKind = (type: TransactionType) =>
-    categories
-      .filter((c) => c.type === type && !c.archived)
-      .sort((a, b) => a.position - b.position);
-  // Without a choice yet, the first category of the kind is the default.
-  // No category is guessed: the person picks one before the check mark turns green.
-  const effective = selected;
-  // undefined: not an amount. Amounts are always positive; the category says
+  const [kindChoice, setKindChoice] = useState<Kind>(
+    carried?.kind ?? preset?.kind ?? "expense",
+  );
+  const kind: Kind = selected
+    ? selected.type === TransactionType.INCOME
+      ? "income"
+      : "expense"
+    : kindChoice;
+  const type =
+    kind === "income" ? TransactionType.INCOME : TransactionType.EXPENSE;
+  const ofKind = categories
+    .filter((c) => c.type === type && !c.archived)
+    .sort((a, b) => a.position - b.position);
+  // undefined: not an amount. Amounts are always positive; the kind says
   // whether money came in or went out. Only a reversal is ever negative.
   const amountMinor = (() => {
     if (/^\s*[−-]/.test(amountText)) return undefined;
@@ -173,42 +261,48 @@ function TransactionForm({
   const valid =
     amountMinor !== undefined &&
     amountMinor !== 0n &&
-    Boolean(effective) &&
+    Boolean(selected) &&
     Boolean(date);
-  useEffect(() => setValid(valid), [valid, setValid]);
-  const [year, month] = (date || today).split("-").map(Number);
-  const report = useQuery({
-    queryKey: ["report", "categories", year, month, "", currency],
-    queryFn: () =>
-      getMessage(
-        `reports/categories?year=${year}&month=${month}&currencyCode=${currency}`,
-        ReportResponseSchema,
-      ),
-    enabled: Boolean(effective?.budgetable && year && month),
-  });
-  const row = report.data?.rows.find((r) => r.key === effective?.id);
-  const remaining =
-    row?.budget && kind === TransactionType.EXPENSE
-      ? (row.variance ?? 0n) - (amountMinor ?? 0n)
-      : undefined;
-  const switchKind = (next: TransactionType) => {
+  useEffect(() => {
+    onDraft({
+      kind,
+      amount: amountText,
+      date,
+      counterparty,
+      note,
+      includeInBudget,
+      categorySlug: selected?.slug ?? "",
+    });
+  }, [
+    onDraft,
+    kind,
+    amountText,
+    date,
+    counterparty,
+    note,
+    includeInBudget,
+    selected?.slug,
+  ]);
+  const switchKind = (next: Kind) => {
     setKindChoice(next);
-    if (selected && selected.type !== next)
+    if (
+      selected &&
+      (selected.type === TransactionType.INCOME) !== (next === "income")
+    )
       form.setValue("categoryId", "", { shouldDirty: true });
   };
   const submit = form.handleSubmit(async (values) => {
     setError(undefined);
     setBusy(true);
     try {
-      const category = effective;
       const input = create(TransactionSchema, {
         date: parseDate(values.date),
-        type: category?.type ?? TransactionType.EXPENSE,
-        categoryId: category?.id ?? values.categoryId,
+        type: selected?.type ?? type,
+        categoryId: selected?.id ?? values.categoryId,
         amount: money(parseTyped(values.amount, currency), currency),
         counterparty: values.counterparty.trim(),
         note: values.note.trim(),
-        includeInBudget: values.includeInBudget,
+        includeInBudget: kind === "expense" ? values.includeInBudget : true,
       });
       await saveMessage("transactions", TransactionSchema, input, "POST", {
         "idempotency-key": idempotency,
@@ -223,6 +317,10 @@ function TransactionForm({
     }
   });
   const symbol = currencySymbol(currency, numberLocale);
+  const accountName =
+    current.kind === "personal" ? t("personalAccount") : current.name;
+  const [year = 0, month = 0] = (date || today).split("-").map(Number);
+  const look = categoryAppearance(selected);
   return (
     <form
       id={formId}
@@ -231,37 +329,42 @@ function TransactionForm({
         event.preventDefault();
         void submit();
       }}
-      className="page-stack"
-      style={{ gap: 20 }}
+      className="entry"
     >
       {error ? <ErrorNotice error={error} /> : null}
-      <Segmented
+      <div
+        className={`kind-toggle ${kind === "income" ? "is-income" : ""}`}
+        role="radiogroup"
+        aria-label={t("type")}
         id="transaction-kind"
-        label={t("type")}
-        value={kind}
-        onChange={switchKind}
-        options={[
-          {
-            value: TransactionType.EXPENSE,
-            label: t("expense"),
-            id: "transaction-kind-expense",
-          },
-          {
-            value: TransactionType.INCOME,
-            label: t("income"),
-            id: "transaction-kind-income",
-          },
-        ]}
-      />
+      >
+        <span className="kind-thumb" aria-hidden />
+        {(["expense", "income"] as const).map((option) => (
+          <button
+            key={option}
+            type="button"
+            role="radio"
+            id={`transaction-kind-${option}`}
+            aria-checked={kind === option}
+            onClick={() => switchKind(option)}
+          >
+            <Icon
+              name={option === "expense" ? "arrowUpRight" : "arrowDownLeft"}
+              size={16}
+              weight={2.4}
+            />
+            {t(option)}
+          </button>
+        ))}
+      </div>
       <Controller
         name="amount"
         control={form.control}
         render={({ field }) => (
           <div className="amount-entry">
             <label htmlFor="amount">
-              <span className="visually-hidden">{t("amount")}</span>
               <span className="currency" aria-hidden>
-                {kind === TransactionType.INCOME ? `+${symbol}` : symbol}
+                {symbol}
               </span>
               <input
                 {...field}
@@ -283,54 +386,90 @@ function TransactionForm({
               <span className="hint is-alert" role="alert">
                 {t("errors.INVALID_AMOUNT")}
               </span>
-            ) : remaining !== undefined && effective ? (
-              <span
-                id="transaction-budget-hint"
-                className={`hint ${remaining < 0n ? "is-alert" : ""}`}
-              >
-                {remaining < 0n
-                  ? t("budgetOverAfter", {
-                      category: categoryName(effective, t),
-                      amount: show(-remaining),
-                    })
-                  : t("budgetLeftAfter", {
-                      category: categoryName(effective, t),
-                      amount: show(remaining),
-                    })}
-              </span>
-            ) : (
-              <span className="hint" aria-hidden>
-                &nbsp;
-              </span>
-            )}
+            ) : null}
           </div>
         )}
       />
+      {kind === "expense" && selected?.budgetable && includeInBudget ? (
+        <BudgetImpact
+          categoryId={selected.id}
+          name={categoryName(selected, t)}
+          icon={<CategoryTile category={selected} size={24} />}
+          color={categoryColor(selected)}
+          year={year}
+          month={month}
+          amount={amountMinor ?? 0n}
+          isToday={date === today}
+          show={show}
+        />
+      ) : year && month ? (
+        <MonthImpact
+          kind={kind}
+          year={year}
+          month={month}
+          amount={amountMinor ?? 0n}
+          show={show}
+          note={
+            kind === "income"
+              ? undefined
+              : selected
+                ? t("notInBudget")
+                : t("chooseCategoryForBudget")
+          }
+          title={
+            kind === "income"
+              ? t("moneyInMonth", {
+                  month: monthName(
+                    `${year}-${String(month).padStart(2, "0")}`,
+                    i18n.language,
+                    "long",
+                  ),
+                })
+              : t("spentInMonth", {
+                  month: monthName(
+                    `${year}-${String(month).padStart(2, "0")}`,
+                    i18n.language,
+                    "long",
+                  ),
+                })
+          }
+        />
+      ) : null}
       <List>
-        <FieldRow label={t("category")}>
-          <Select
-            id="categoryId"
-            label={t("category")}
-            value={effective?.id ?? ""}
-            placeholder={t("selectCategory")}
-            onChange={(value) =>
-              form.setValue("categoryId", value, { shouldDirty: true })
-            }
-            // Only categories of the kind chosen above.
-            options={ofKind(kind).map((c) => ({
-              value: c.id,
-              label: categoryName(c, t),
-              leading: <CategoryTile category={c} size={24} />,
-            }))}
-          />
-        </FieldRow>
-        <FieldRow label={t("counterparty")} htmlFor="counterparty">
+        <FieldRow
+          label={t(kind === "income" ? "fromWhom" : "counterparty")}
+          htmlFor="counterparty"
+        >
           <input
             {...form.register("counterparty")}
             id="counterparty"
             className="row-input"
             placeholder={t("optional")}
             autoComplete="off"
+          />
+        </FieldRow>
+        <FieldRow label={t("category")}>
+          <span
+            className="tile is-30 entry-category-tile"
+            aria-hidden
+            style={{ "--tile": `var(--cat-${look.color})` } as CSSProperties}
+          >
+            <Icon name={selected ? look.icon : "tag"} size={17} weight={2.2} />
+          </span>
+          <Select
+            id="categoryId"
+            label={t("category")}
+            value={selected?.id ?? ""}
+            placeholder={t("selectCategory")}
+            onChange={(value) =>
+              form.setValue("categoryId", value, { shouldDirty: true })
+            }
+            // Only categories of the kind chosen above.
+            options={ofKind.map((c) => ({
+              value: c.id,
+              label: categoryName(c, t),
+              leading: <CategoryTile category={c} size={24} />,
+            }))}
           />
         </FieldRow>
         <FieldRow label={t("date")} htmlFor="date">
@@ -341,20 +480,22 @@ function TransactionForm({
             className="capsule-input"
           />
         </FieldRow>
-        <Controller
-          name="includeInBudget"
-          control={form.control}
-          render={({ field }) => (
-            <FieldRow label={t("countInBudget")}>
-              <Switch
-                id="includeInBudget"
-                label={t("countInBudget")}
-                checked={field.value}
-                onChange={field.onChange}
-              />
-            </FieldRow>
-          )}
-        />
+        {kind === "expense" ? (
+          <Controller
+            name="includeInBudget"
+            control={form.control}
+            render={({ field }) => (
+              <FieldRow label={t("countInBudget")}>
+                <Switch
+                  id="includeInBudget"
+                  label={t("countInBudget")}
+                  checked={field.value}
+                  onChange={field.onChange}
+                />
+              </FieldRow>
+            )}
+          />
+        ) : null}
         <FieldRow label={t("note")} htmlFor="note">
           <input
             {...form.register("note")}
@@ -365,6 +506,231 @@ function TransactionForm({
           />
         </FieldRow>
       </List>
+      <div className="entry-actions">
+        <button
+          type="submit"
+          id="transaction-form-create"
+          className="button is-filled is-large is-wide"
+          disabled={!valid || busy}
+          aria-busy={busy || undefined}
+        >
+          {busy ? <span className="spinner" aria-hidden /> : null}
+          {!amountMinor
+            ? t("enterAmount")
+            : !selected
+              ? t("chooseCategory")
+              : t(kind === "income" ? "addIncomeTo" : "addExpenseTo", {
+                  account: accountName,
+                })}
+        </button>
+        <p className="t-footnote secondary">{t("entriesArePermanent")}</p>
+      </div>
     </form>
+  );
+}
+
+/**
+ * What an expense does to its budget: spent so far and this entry as one
+ * bar against the budget, a mark for where an even pace would be today, and
+ * a plain verdict.
+ */
+function BudgetImpact({
+  categoryId,
+  name,
+  icon,
+  color,
+  year,
+  month,
+  amount,
+  isToday,
+  show,
+}: {
+  categoryId: string;
+  name: string;
+  icon: ReactNode;
+  color: string;
+  year: number;
+  month: number;
+  amount: bigint;
+  isToday: boolean;
+  show: (minor: bigint) => string;
+}) {
+  const { t } = useTranslation();
+  const settings = useSettings().data;
+  const report = useReport("categories", { year, month });
+  const row = report.data?.rows.find((r) => r.key === categoryId);
+  const budget = row?.budget ?? 0n;
+  if (report.isPending)
+    return <div className="card impact skeleton" style={{ height: 150 }} />;
+  if (!budget)
+    return (
+      <div className="card impact" id="transaction-budget-hint">
+        <div className="impact-head">
+          {icon}
+          <strong>{name}</strong>
+          <span className="secondary">{t("noBudgetSet")}</span>
+        </div>
+      </div>
+    );
+  // What the budget has already absorbed, so this matches its "left".
+  const spent = budget - (row?.variance ?? budget);
+  const after = budget - spent - amount;
+  const total = spent + amount;
+  const scale = total > budget ? total : budget;
+  const pct = (value: bigint) =>
+    `${Math.max(0, Number((value * 1000n) / (scale || 1n)) / 10)}%`;
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const day = isToday ? todayIn(settings?.timezone) : days;
+  const pace =
+    Number((((budget * BigInt(day)) / BigInt(days)) * 1000n) / (scale || 1n)) /
+    10;
+  const daysLeft = isToday ? days - day + 1 : 0;
+  const wasOver = spent > budget;
+  const over = after < 0n;
+  const verdict = wasOver
+    ? t("impactAlreadyOver", { category: name })
+    : over
+      ? t("impactTakesOver", { category: name })
+      : daysLeft > 0
+        ? t(
+            Number(total) <= (Number(budget) * day) / days
+              ? "impactAhead"
+              : "impactBehind",
+            { amount: show(after / BigInt(daysLeft)) },
+          )
+        : t("impactLeft", { amount: show(after), category: name });
+  return (
+    <div className="card impact" style={{ "--tile": color } as CSSProperties}>
+      <div className="impact-head">
+        {icon}
+        <strong>{name}</strong>
+        <span className="secondary money">
+          {t("budgetAmount", { amount: show(budget) })}
+        </span>
+      </div>
+      <div className="impact-bar" aria-hidden>
+        <span className="is-spent" style={{ width: pct(spent) }} />
+        <span
+          className={`is-this ${over ? "is-over" : ""}`}
+          style={{ width: pct(amount) }}
+        />
+        {isToday ? (
+          <span className="impact-today" style={{ left: `${pace}%` }}>
+            <span>{t("today")}</span>
+          </span>
+        ) : null}
+      </div>
+      <div className="impact-figures">
+        <span>
+          <span className="impact-key">
+            <i className="is-spent" />
+            {t("spent")}
+          </span>
+          <span className="money">{show(spent)}</span>
+        </span>
+        <span>
+          <span className="impact-key">
+            <i className={`is-this ${over ? "is-over" : ""}`} />
+            {t("thisEntry")}
+          </span>
+          <span className="money">{show(amount)}</span>
+        </span>
+        <span className="is-end">
+          <span className="impact-key">
+            {over ? t("overAfterThis") : t("leftAfterThis")}
+          </span>
+          <span className={`money ${over ? "is-alert" : ""}`}>
+            {show(over ? -after : after)}
+          </span>
+        </span>
+      </div>
+      <p
+        id="transaction-budget-hint"
+        className={`impact-verdict ${over || wasOver ? "is-alert" : ""}`}
+      >
+        {verdict}
+      </p>
+    </div>
+  );
+}
+
+/** For income, or spending outside a budget: what the month looks like with it. */
+function MonthImpact({
+  kind,
+  year,
+  month,
+  amount,
+  show,
+  title,
+  note,
+}: {
+  note?: string | undefined;
+  kind: Kind;
+  year: number;
+  month: number;
+  amount: bigint;
+  show: (minor: bigint) => string;
+  title: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const report = useReport("daily", { year, month });
+  const income = report.data?.totals?.income ?? 0n;
+  const expenses = report.data?.totals?.expenses ?? 0n;
+  if (report.isPending)
+    return <div className="card impact skeleton" style={{ height: 150 }} />;
+  const sofar = kind === "income" ? income : expenses;
+  const total = sofar + amount;
+  const pct = (value: bigint) =>
+    `${Number((value * 1000n) / (total || 1n)) / 10}%`;
+  const rate = (inc: bigint) =>
+    inc > 0n
+      ? `${(Number(((inc - expenses) * 1000n) / inc) / 10).toLocaleString(i18n.language, { maximumFractionDigits: 1 })}%`
+      : "—";
+  return (
+    <div className="card impact" id="transaction-budget-hint">
+      <div className="impact-head">
+        <span className="tile is-24 is-neutral" aria-hidden>
+          <Icon name={kind === "income" ? "briefcase" : "calendar"} size={15} />
+        </span>
+        <strong>{title}</strong>
+        {kind === "income" ? (
+          <span className="secondary">
+            {t("savedRate", { rate: rate(income) })}
+          </span>
+        ) : null}
+      </div>
+      <div className="impact-bar" aria-hidden>
+        <span className="is-spent" style={{ width: pct(sofar) }} />
+        <span className="is-this" style={{ width: pct(amount) }} />
+      </div>
+      <div className="impact-figures">
+        <span>
+          <span className="impact-key">
+            <i className="is-spent" />
+            {t("soFar")}
+          </span>
+          <span className="money">{show(sofar)}</span>
+        </span>
+        <span>
+          <span className="impact-key">
+            <i className="is-this" />
+            {t("thisEntry")}
+          </span>
+          <span className="money">{show(amount)}</span>
+        </span>
+        <span className="is-end">
+          <span className="impact-key">{t("total")}</span>
+          <span className="money">{show(total)}</span>
+        </span>
+      </div>
+      <p className="impact-verdict">
+        {kind === "income"
+          ? t("savingsRateChange", {
+              from: rate(income),
+              to: rate(income + amount),
+            })
+          : note}
+      </p>
+    </div>
   );
 }

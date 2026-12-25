@@ -1,48 +1,129 @@
 /*
  * Personal Finance design system: tokens.
- * Each colour has one job. Green means you can tap it, red means a problem or
- * a loss, a category colour means that category, and everything else is grey.
+ *
+ * Colour follows a 60:30:10 split. Calm tinted neutrals carry the page and
+ * the glass (60). One deep structure colour carries headers, text, bars and
+ * chart lines (30). One vivid accent is kept for what you act on: the add
+ * button, the current tab, main buttons, links and highlighted figures (10).
+ * Red means a problem or a loss, green a gain, and a category colour means
+ * that category. Nothing else gets a colour.
+ *
+ * The values below are the default scheme, Zinc Purple. The app works out
+ * the same roles for the chosen scheme at run time (ui/scheme.ts) and sets
+ * them on the root element, so these only show before that runs.
  */
+@import "@fontsource-variable/manrope/wght.css";
+@import "@fontsource/barlow/latin-500.css";
+@import "@fontsource/barlow/latin-600.css";
+
 :root {
-  --skeleton-shine: rgba(255, 255, 255, 0.55);
   color-scheme: light;
-  --background: #f2f2f7;
+  --canvas: #fafafc;
+  --canvas-tint: #f4ecfe;
   --surface: #ffffff;
-  --surface-raised: #f2f2f7;
-  --label: #000000;
-  --label-secondary: rgba(60, 60, 67, 0.6);
-  --label-tertiary: rgba(60, 60, 67, 0.3);
-  --separator: rgba(60, 60, 67, 0.29);
-  --fill: rgba(118, 118, 128, 0.12);
-  --fill-strong: rgba(120, 120, 128, 0.2);
-  --action: #34c759;
-  --action-pressed: #2daf4e;
-  --action-text: #008932;
-  --action-tint: rgba(52, 199, 89, 0.15);
-  --alert: #ff383c;
-  --alert-text: #e9152d;
-  --alert-tint: rgba(255, 56, 60, 0.12);
-  --glass: rgba(255, 255, 255, 0.66);
-  --glass-edge: rgba(255, 255, 255, 0.95);
-  --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.1);
-  --glass-selected: rgba(118, 118, 128, 0.14);
-  --scrim: rgba(0, 0, 0, 0.25);
-  --raised-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
+  --surface2: #f3f4f8;
+  --line: #e4e4e8;
+  --ink: #18181d;
+  --ink2: #57575d;
+  --glass: #ffffff80;
+  --glass-strong: #ffffffb3;
+  --glass-border: #fffffff2;
+  --glass-edge: #2d2d3314;
+  --sheen: #ffffff8c;
+  --shadow: #15151a1a;
+  --hero-from: #18181d;
+  --hero-to: #26262b;
+  --on-hero: #ffffff;
+  --brand: #18181d;
+  --on-brand: #ffffff;
+  --brand-soft: #f3f4f8;
+  --accent: #9833e6;
+  --on-accent: #ffffff;
+  --brand-text: #8c20d8;
+  --accent-soft: #efe4fe;
+  --accent-soft-ink: #8000ca;
+  --orb1: #a443f473;
+  --orb2: #8d92f959;
 
-  --font-text:
-    -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
-  --font-money:
-    ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui,
-    "Segoe UI", Roboto, sans-serif;
+  --positive: #21763c;
+  --negative: #ba2b2e;
+  --warning: #a4630f;
+  --negative-soft: #ffe9e6;
+}
+:root.dark {
+  color-scheme: dark;
+  --canvas: #09090c;
+  --canvas-tint: #1a1124;
+  --surface: #18181d;
+  --surface2: #27272c;
+  --line: #323238;
+  --ink: #f5f5f7;
+  --ink2: #9e9ea4;
+  --glass: #23232973;
+  --glass-strong: #1a1a1fb3;
+  --glass-border: #ffffff2e;
+  --glass-edge: #ffffff0f;
+  --sheen: #ffffff12;
+  --shadow: #00000073;
+  --hero-from: #18181d;
+  --hero-to: #212126;
+  --on-hero: #ffffff;
+  --brand: #e4e4e8;
+  --on-brand: #18181d;
+  --brand-soft: #27272c;
+  --accent: #b364fc;
+  --on-accent: #100a18;
+  --brand-text: #c38efb;
+  --accent-soft: #3c2753;
+  --accent-soft-ink: #d4b3fb;
+  --orb1: #7502b966;
+  --orb2: #5449d047;
 
-  --radius-tile: 8px;
-  --radius-key: 10px;
-  --radius-small: 17px;
-  --radius-control: 22px;
-  --radius-card: 26px;
+  --positive: #76cf8a;
+  --negative: #f47b74;
+  --warning: #eeb154;
+  --negative-soft: #47211e;
+}
+
+/* Roles the components use, named for their job and drawn from the above. */
+:root {
+  --background: var(--canvas);
+  --label: var(--ink);
+  --label-secondary: var(--ink2);
+  --label-tertiary: color-mix(in srgb, var(--ink2) 62%, transparent);
+  --separator: var(--line);
+  --fill: color-mix(in srgb, var(--ink) 6%, transparent);
+  --fill-strong: color-mix(in srgb, var(--ink) 14%, transparent);
+  --action: var(--accent);
+  --action-pressed: color-mix(in srgb, var(--accent) 86%, var(--ink));
+  --action-text: var(--brand-text);
+  --action-tint: var(--accent-soft);
+  --alert: var(--negative);
+  --alert-text: var(--negative);
+  --alert-tint: var(--negative-soft);
+  --glass-selected: var(--accent-soft);
+  --scrim: color-mix(in srgb, var(--hero-from) 40%, transparent);
+  --raised-shadow: 0 18px 44px var(--shadow);
+  --glass-shadow: 0 14px 34px var(--shadow);
+  --skeleton-shine: color-mix(in srgb, var(--surface) 70%, transparent);
+  --page-backdrop: linear-gradient(
+    180deg,
+    var(--canvas) 0%,
+    var(--canvas) 38%,
+    var(--canvas-tint) 100%
+  );
+
+  --font-text: "Manrope Variable", Manrope, system-ui, sans-serif;
+  --font-money: Barlow, "Manrope Variable", system-ui, sans-serif;
+
+  --radius-tile: 10px;
+  --radius-key: 12px;
+  --radius-small: 14px;
+  --radius-control: 16px;
+  --radius-card: 22px;
   --radius-bar: 31px;
-  --radius-sheet: 38px;
+  --radius-sheet: 32px;
+  --radius-hero: 36px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -53,65 +134,28 @@
   --touch: 44px;
 }
 
-:root.dark {
-  --skeleton-shine: rgba(255, 255, 255, 0.07);
-  color-scheme: dark;
-  --background: #000000;
-  --surface: #1c1c1e;
-  --surface-raised: #2c2c2e;
-  --label: #ffffff;
-  --label-secondary: rgba(235, 235, 245, 0.6);
-  --label-tertiary: rgba(235, 235, 245, 0.3);
-  --separator: rgba(84, 84, 88, 0.65);
-  --fill: rgba(118, 118, 128, 0.24);
-  --fill-strong: rgba(120, 120, 128, 0.36);
-  --action: #30d158;
-  --action-pressed: #28b04a;
-  --action-text: #30d158;
-  --action-tint: rgba(48, 209, 88, 0.2);
-  --alert: #ff4245;
-  --alert-text: #ff6165;
-  --alert-tint: rgba(255, 66, 69, 0.2);
-  --glass: rgba(37, 37, 40, 0.62);
-  --glass-edge: rgba(255, 255, 255, 0.14);
-  --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
-  --glass-selected: rgba(255, 255, 255, 0.12);
-  --scrim: rgba(0, 0, 0, 0.55);
-  --raised-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
-}
-
-@media (prefers-contrast: more) {
-  :root {
-    --action-text: #006e28;
-    --label-secondary: rgba(60, 60, 67, 0.8);
-  }
-  :root.dark {
-    --label-secondary: rgba(235, 235, 245, 0.8);
-  }
-}
-
 /* Category colours: ten choices, each tuned for light and dark. */
 :root {
-  --cat-brown: #ac7f5e;
-  --cat-orange: #ff8d28;
-  --cat-purple: #cb30e0;
-  --cat-blue: #0088ff;
-  --cat-yellow: #ffcc00;
-  --cat-indigo: #6155f5;
-  --cat-teal: #00c3d0;
-  --cat-cyan: #00c0e8;
-  --cat-mint: #00c8b3;
-  --cat-gray: #8e8e93;
+  --cat-blue: #2971c6;
+  --cat-orange: #e07937;
+  --cat-teal: #007974;
+  --cat-purple: #ab6ac7;
+  --cat-yellow: #dab327;
+  --cat-indigo: #4642a2;
+  --cat-mint: #4cbd88;
+  --cat-brown: #94582a;
+  --cat-cyan: #42acd2;
+  --cat-gray: #7c8186;
 }
 :root.dark {
-  --cat-brown: #b78a66;
-  --cat-orange: #ff9230;
-  --cat-purple: #db34f2;
-  --cat-blue: #0091ff;
-  --cat-yellow: #ffd600;
-  --cat-indigo: #6d7cff;
-  --cat-teal: #00d2e0;
-  --cat-cyan: #3cd3fe;
-  --cat-mint: #00dac3;
-  --cat-gray: #8e8e93;
+  --cat-blue: #5497eb;
+  --cat-orange: #f18d52;
+  --cat-teal: #1aa09a;
+  --cat-purple: #cc8ee8;
+  --cat-yellow: #cba723;
+  --cat-indigo: #6668c5;
+  --cat-mint: #5ac390;
+  --cat-brown: #b97c52;
+  --cat-cyan: #57b9dc;
+  --cat-gray: #a3a8ad;
 }

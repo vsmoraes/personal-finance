@@ -9,6 +9,10 @@ import {
   type UserPreferences,
   UserPreferencesSchema,
 } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
+import {
+  defaultHouseholdScheme,
+  defaultScheme,
+} from "../../../../packages/domain/src/appearance.ts";
 import { useAccounts } from "../shared/accounts.tsx";
 import {
   saveMessage,
@@ -27,9 +31,11 @@ import {
   Segmented,
   Select,
   SkeletonList,
+  Switch,
 } from "../ui/components.tsx";
 import { Icon, type SymbolName } from "../ui/icons.tsx";
 import { useToast } from "../ui/overlays.tsx";
+import { SchemePicker } from "./appearance.tsx";
 import { AccountButton } from "./shell.tsx";
 
 /**
@@ -151,7 +157,7 @@ function PersonalSettings({ preferences }: { preferences: UserPreferences }) {
       <Section
         title={t("yourSettings")}
         id="settings-section-personal"
-        footer={t("yourSettingsHelp")}
+        footer={t("yourColorsHelp")}
       >
         <Segmented
           id="settings-theme"
@@ -168,7 +174,21 @@ function PersonalSettings({ preferences }: { preferences: UserPreferences }) {
             { value: "dark", label: t("dark"), id: "settings-theme-dark" },
           ]}
         />
+        <SchemePicker
+          id="settings-scheme"
+          value={preferences.colorScheme}
+          fallback={defaultScheme}
+          onChange={(colorScheme) => void save({ colorScheme })}
+        />
         <List>
+          <FieldRow label={t("useAccountColors")}>
+            <Switch
+              id="settings-account-colors"
+              label={t("useAccountColors")}
+              checked={!preferences.sameColorsEverywhere}
+              onChange={(on) => void save({ sameColorsEverywhere: !on })}
+            />
+          </FieldRow>
           <FieldRow label={t("language")}>
             <Select
               id="language"
@@ -305,6 +325,20 @@ function AccountSettings({
           </FieldRow>
         </List>
       </Section>
+      {shared ? (
+        <Section
+          title={t("accountColors")}
+          id="settings-section-account-colors"
+          footer={t("accountColorsHelp")}
+        >
+          <SchemePicker
+            id="settings-account-scheme"
+            value={settings.colorScheme}
+            fallback={defaultHouseholdScheme}
+            onChange={(colorScheme) => void save({ colorScheme })}
+          />
+        </Section>
+      ) : null}
       <Section title={t("importDefaults")} footer={t("importDefaultsHelp")}>
         <List>
           <FieldRow label={t("importDateFormat")}>
