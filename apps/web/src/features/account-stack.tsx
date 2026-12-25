@@ -158,15 +158,20 @@ function HeroLayer({ account, on }: { account: Account; on: boolean }) {
   );
 }
 
-/** Two slow waves along the bottom of the hero, in the page colour. */
-export function HeroWaves() {
+/**
+ * Slow waves along the bottom of the hero, in the page colour: two on
+ * Summary, one gentler wave over the charts on Transactions and Plan.
+ */
+export function HeroWaves({ single = false }: { single?: boolean }) {
   return (
-    <div className="hero-waves" aria-hidden>
+    <div className={`hero-waves ${single ? "is-single" : ""}`} aria-hidden>
       <svg viewBox="0 0 780 40" preserveAspectRatio="none" aria-hidden>
-        <path
-          className="hero-wave is-back"
-          d="M0 20 Q 97.5 4 195 20 T 390 20 T 585 20 T 780 20 V 40 H 0 Z"
-        />
+        {single ? null : (
+          <path
+            className="hero-wave is-back"
+            d="M0 20 Q 97.5 4 195 20 T 390 20 T 585 20 T 780 20 V 40 H 0 Z"
+          />
+        )}
         <path
           className="hero-wave is-front"
           d="M0 28 Q 97.5 16 195 28 T 390 28 T 585 28 T 780 28 V 40 H 0 Z"

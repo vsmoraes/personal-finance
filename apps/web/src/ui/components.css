@@ -2748,6 +2748,9 @@ a.row:active {
   position: relative;
   padding-bottom: 46px;
   border-radius: 0;
+}
+/* Summary draws its colours as layers, one per account. */
+.page-header.is-hero.has-waves:has(> .hero-layers) {
   background: none;
 }
 .page-header.has-waves > :not(.hero-layers):not(.hero-waves) {
@@ -2930,4 +2933,87 @@ a.row:active {
 /* The avatar menu opens over the account cards. */
 .page-header.is-hero.has-waves > .page-header-top {
   z-index: 3;
+}
+
+/*
+ * Transactions and Plan: the hero's chart runs edge to edge along its
+ * bottom, white on the deep colour, under one slow wave.
+ */
+.page-header.is-hero.has-waves:has(.hero-chart) {
+  padding-bottom: 0;
+}
+.hero-chart {
+  display: block;
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+  overflow: visible;
+}
+.hero-chart text {
+  fill: #ffffff;
+  font-family: var(--font-text);
+  font-size: 10px;
+  font-weight: 700;
+}
+.hero-chart.is-daily {
+  position: relative;
+  height: 132px;
+  margin-top: -30px;
+}
+.hero-chart.is-daily svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.hero-chart-peak {
+  position: absolute;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hero-chart.is-forecast {
+  height: auto;
+  margin-top: 4px;
+  margin-bottom: 26px;
+}
+.hero-waves.is-single {
+  height: 34px;
+}
+.hero-waves.is-single svg {
+  height: 34px;
+}
+.hero-waves.is-single .hero-wave.is-front {
+  transform-origin: bottom;
+}
+.page:has(> .page-header .hero-chart) > .page-stack > .day-strip {
+  margin-top: 0;
+}
+#transactions-total-net {
+  margin-top: -6px;
+}
+@media (min-width: 1024px) {
+  .page-header.is-hero.has-waves:has(.hero-chart) {
+    padding-bottom: 0;
+  }
+  .hero-chart {
+    width: calc(100% + 56px);
+    margin-left: -28px;
+    border-radius: 0 0 30px 30px;
+    overflow: hidden;
+  }
+  .hero-chart.is-forecast {
+    width: 100%;
+    max-width: 560px;
+    margin-left: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+}
+
+/* The sidebar's account card: white on the deep colour. */
+.account-card.is-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: #ffffff;
 }

@@ -154,14 +154,16 @@ export function PaceChart({
   );
 }
 
-/** Savings through the year, with and without the chosen what-if. */
+/**
+ * Savings through the year, drawn edge to edge in the hero: a solid line,
+ * with the year without the chosen what-if dashed behind it, and the
+ * year's end marked in the accent.
+ */
 export function ForecastChart({
   label,
   months,
   base,
   plan,
-  format,
-  labels,
 }: {
   label: string;
   /** One short month name per point. */
@@ -170,106 +172,52 @@ export function ForecastChart({
   base: number[];
   /** Cumulative savings with the chosen what-if, if one is on. */
   plan?: number[];
-  format: (value: number) => string;
-  labels: { base: string; plan: string };
 }) {
+  const main = plan ?? base;
   const values = [...base, ...(plan ?? []), 0];
   const high = Math.max(...values);
   const low = Math.min(...values);
   const span = high - low || 1;
   const x = (i: number) =>
-    +(4 + i * (262 / Math.max(1, months.length - 1))).toFixed(1);
-  const y = (v: number) => +(120 - ((v - low) / span) * 108).toFixed(1);
+    +(18 + i * (354 / Math.max(1, months.length - 1))).toFixed(1);
+  const y = (v: number) => +(92 - ((v - low) / span) * 80).toFixed(1);
   const path = (series: number[]) =>
     series.map((v, i) => `${i ? "L" : "M"}${x(i)} ${y(v)}`).join(" ");
-  const main = plan ?? base;
-  const endBase = base.at(-1) ?? 0;
-  const endMain = main.at(-1) ?? 0;
-  const apart = Math.abs(y(endBase) - y(endMain)) > 26;
-  const baseY = plan
-    ? y(endBase) <= y(endMain)
-      ? Math.min(y(endBase), y(endMain) - 26)
-      : Math.max(y(endBase), y(endMain) + 26)
-    : 0;
   return (
     <svg
-      className="chart"
+      className="hero-chart is-forecast"
       role="img"
       aria-label={label}
-      viewBox={`0 0 ${W} 150`}
+      viewBox="0 0 390 120"
     >
-      <line
-        x1="0"
-        x2="268"
-        y1={y(0)}
-        y2={y(0)}
-        stroke="var(--separator)"
-        strokeWidth="0.6"
-      />
       {plan ? (
-        <>
-          <path
-            d={`${path(base)} L${[...plan]
-              .map((v, i) => `${x(i)} ${y(v)}`)
-              .reverse()
-              .join(" L")} Z`}
-            fill="var(--label)"
-            fillOpacity="0.07"
-          />
-          <path
-            d={path(base)}
-            fill="none"
-            stroke="var(--label-secondary)"
-            strokeWidth="1.6"
-            strokeDasharray="4 4"
-            strokeLinecap="round"
-          />
-        </>
+        <path
+          d={path(base)}
+          fill="none"
+          stroke="#ffffff"
+          strokeOpacity="0.55"
+          strokeWidth="2"
+          strokeDasharray="4 5"
+        />
       ) : null}
       <path
         d={path(main)}
         fill="none"
-        stroke="var(--label)"
-        strokeWidth="2.4"
-        strokeLinejoin="round"
+        stroke="#ffffff"
+        strokeWidth="2.6"
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
       <circle
         cx={x(main.length - 1)}
-        cy={y(endMain)}
+        cy={y(main.at(-1) ?? 0)}
         r="5"
         fill="var(--accent)"
-        stroke="var(--on-hero)"
-        strokeWidth="2.5"
+        stroke="#ffffff"
+        strokeWidth="2"
       />
-      <text
-        x="276"
-        y={y(endMain) + 4}
-        fontWeight="700"
-        style={{ fill: "var(--label)", fontSize: 13 }}
-      >
-        {format(endMain)}
-      </text>
-      {plan ? (
-        <>
-          <text x="276" y={y(endMain) + 17}>
-            {labels.plan}
-          </text>
-          <text
-            x="276"
-            y={(apart ? y(endBase) : baseY) + 4}
-            fontWeight="600"
-            style={{ fontSize: 13 }}
-          >
-            {format(endBase)}
-          </text>
-          <text x="276" y={(apart ? y(endBase) : baseY) + 17}>
-            {labels.base}
-          </text>
-        </>
-      ) : null}
       {months.map((month, i) => (
-        <text key={i} x={x(i)} y="142" textAnchor="middle">
+        <text key={i} x={x(i)} y="116" textAnchor="middle">
           {month}
         </text>
       ))}
@@ -278,8 +226,9 @@ export function ForecastChart({
 }
 
 /**
- * Spending on each day of a month as a soft curve, in the structure colour.
- * The biggest day is named, and the chosen day gets an accent dot.
+ * Spending on each day of a month as a soft white curve along the bottom of
+ * the hero, edge to edge. The biggest day is named; the chosen day gets an
+ * accent dot.
  */
 export function DailySpend({
   label,
@@ -292,16 +241,17 @@ export function DailySpend({
   values: number[];
   /** Index of the chosen day, if any. */
   selected?: number | undefined;
-  /** Text for the biggest day, such as its amount. */
+  /** Text for the biggest day, such as what it was and its amount. */
   peakLabel?: string;
 }) {
-  const fillId = useId();
-  const width = 338;
-  const height = 92;
+  const width = 390;
+  const height = 132;
+  const top = 70;
   const days = Math.max(values.length, 2);
   const max = Math.max(...values, 1);
   const x = (i: number) => +((i / (days - 1)) * width).toFixed(1);
-  const y = (v: number) => +(height - 6 - (v / max) * (height - 26)).toFixed(1);
+  const y = (v: number) =>
+    +(height - 30 - (v / max) * (height - 30 - top)).toFixed(1);
   const points = values.map((v, i) => [x(i), y(v)] as const);
   // A smooth path through the points (Catmull-Rom as cubic Béziers).
   const line = points
@@ -311,66 +261,65 @@ export function DailySpend({
       const [x1, y1] = points[i - 1] ?? [px, py];
       const [x3, y3] = points[i + 1] ?? [px, py];
       const c1x = x1 + (px - x0) / 6;
-      const c1y = Math.min(height - 6, y1 + (py - y0) / 6);
+      const c1y = Math.min(height - 30, y1 + (py - y0) / 6);
       const c2x = px - (x3 - x1) / 6;
-      const c2y = Math.min(height - 6, py - (y3 - y1) / 6);
+      const c2y = Math.min(height - 30, py - (y3 - y1) / 6);
       return `C${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${px} ${py}`;
     })
     .join(" ");
-  const peak = values.indexOf(max);
   const last = points.at(-1);
   const chosen = selected !== undefined ? points[selected] : undefined;
+  const peak = points[values.indexOf(max)];
   return (
-    <svg
-      className="chart is-daily"
-      role="img"
-      aria-label={label}
-      viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio="none"
-    >
-      <defs>
-        <linearGradient id={fillId} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="var(--label)" stopOpacity="0.32" />
-          <stop offset="1" stopColor="var(--label)" stopOpacity="0.04" />
-        </linearGradient>
-      </defs>
-      {points.length > 1 && last ? (
-        <>
-          <path
-            d={`${line} L${last[0]} ${height} L0 ${height} Z`}
-            fill={`url(#${fillId})`}
-          />
-          <path
-            d={line}
-            fill="none"
-            stroke="var(--label)"
+    <div className="hero-chart is-daily" role="img" aria-label={label}>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+        aria-hidden
+      >
+        {points.length > 1 && last ? (
+          <>
+            <path
+              d={`${line} L${last[0]} ${height} L0 ${height} Z`}
+              fill="#ffffff"
+              fillOpacity="0.22"
+            />
+            <path
+              d={line}
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          </>
+        ) : null}
+        {chosen ? (
+          <circle
+            cx={chosen[0]}
+            cy={chosen[1]}
+            r="5"
+            fill="var(--accent)"
+            stroke="#ffffff"
             strokeWidth="2"
-            strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
           />
-        </>
-      ) : null}
-      {peakLabel && max > 0 && points[peak] ? (
-        <text
-          x={Math.min(Math.max(points[peak][0], 4), width - 4)}
-          y="10"
-          textAnchor={points[peak][0] > width * 0.7 ? "end" : "start"}
-          style={{ fill: "var(--label)", fontSize: 11 }}
+        ) : null}
+      </svg>
+      {peakLabel && peak ? (
+        <span
+          className="hero-chart-peak"
+          style={{
+            top: `${((peak[1] - 22) / height) * 100}%`,
+            ...(peak[0] > width * 0.6
+              ? { right: `${Math.max(4, 100 - (peak[0] / width) * 100)}%` }
+              : { left: `max(16px, ${(peak[0] / width) * 100}%)` }),
+          }}
         >
           ↑ {peakLabel}
-        </text>
+        </span>
       ) : null}
-      {chosen ? (
-        <circle
-          cx={chosen[0]}
-          cy={chosen[1]}
-          r="5"
-          fill="var(--accent)"
-          stroke="var(--on-hero)"
-          strokeWidth="2"
-        />
-      ) : null}
-    </svg>
+    </div>
   );
 }
 

@@ -45,6 +45,7 @@ import {
   SkeletonList,
 } from "../ui/components.tsx";
 import { Menu, Sheet } from "../ui/overlays.tsx";
+import { HeroWaves } from "./account-stack.tsx";
 import { todayIn, useReport } from "./month.ts";
 import { AccountButton, PeriodTitle, useEntry } from "./shell.tsx";
 import { consolidate, TransactionDays } from "./transaction-feed.tsx";
@@ -155,6 +156,30 @@ export function Transactions() {
     )
     .map((row) => toMajor(row.expenses, currency));
   const peak = Math.max(...dayValues, 0);
+  const categoryList = useResources("categories").data?.categories ?? [];
+  // The biggest day is named by its largest entry, such as "Rent R$1,500".
+  const peakDay = dayValues.indexOf(peak) + 1;
+  const peakEntry = consolidate(rows)
+    .filter(
+      (row) =>
+        !row.reversedByTransactionId &&
+        row.type !== TransactionType.INCOME &&
+        row.date?.year === period.year &&
+        row.date.month === period.month &&
+        row.date.day === peakDay,
+    )
+    .sort((a, b) =>
+      (a.amount?.minorUnits ?? 0n) > (b.amount?.minorUnits ?? 0n) ? -1 : 1,
+    )[0];
+  const peakLabel = peakEntry
+    ? `${
+        peakEntry.counterparty ||
+        categoryName(
+          categoryList.find((c) => c.id === peakEntry.categoryId),
+          t,
+        )
+      } ${compact(peak)}`
+    : compact(peak);
   const days = consolidate(rows).reduce<Record<string, number>>((all, row) => {
     const key = dateString(row.date);
     all[key] = (all[key] ?? 0) + 1;
@@ -184,16 +209,6 @@ export function Transactions() {
           <span className="money">{money(primary?.income ?? 0n)}</span>
         </div>
       </div>
-      {isMonth && dayValues.some((v) => v > 0) ? (
-        <DailySpend
-          label={t("dailySpendLabel", {
-            month: periodLabel(period, i18n.language),
-          })}
-          values={dayValues}
-          selected={day ? Number(day.slice(8)) - 1 : undefined}
-          peakLabel={compact(peak)}
-        />
-      ) : null}
       {primary ? (
         <p className="t-footnote secondary" id="transactions-total-net">
           {t(primary.netSavings < 0n ? "netOut" : "netIn", {
@@ -205,12 +220,23 @@ export function Transactions() {
           })}
         </p>
       ) : null}
+      {isMonth && dayValues.some((v) => v > 0) ? (
+        <DailySpend
+          label={t("dailySpendLabel", {
+            month: periodLabel(period, i18n.language),
+          })}
+          values={dayValues}
+          selected={day ? Number(day.slice(8)) - 1 : undefined}
+          peakLabel={peakLabel}
+        />
+      ) : null}
     </>
   );
   return (
     <Page
       id="page-transactions"
       hero={hero}
+      waves={<HeroWaves single />}
       title={t("transactions")}
       titleControl={
         <PeriodTitle

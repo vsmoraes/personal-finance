@@ -10,18 +10,14 @@ import {
 } from "../../../../packages/contracts/src/finance/v1/finance_pb.ts";
 import { getMessage, useResources, useSettings } from "../shared/api.ts";
 import { CategoryTile } from "../shared/category-icons.tsx";
-import {
-  toMajor,
-  useCompact,
-  useMoney,
-  usePlainAmount,
-} from "../shared/money.tsx";
+import { toMajor, useMoney, usePlainAmount } from "../shared/money.tsx";
 import { currentPeriod, monthName } from "../shared/period.tsx";
 import { ErrorNotice } from "../shared/ui.tsx";
 import { ForecastChart } from "../ui/charts.tsx";
 import { List, Page, Row, Section, SkeletonList } from "../ui/components.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { Menu } from "../ui/overlays.tsx";
+import { HeroWaves } from "./account-stack.tsx";
 import { type Entity, EntitySheet, type Resource } from "./entity-form.tsx";
 import { AccountButton } from "./shell.tsx";
 
@@ -60,7 +56,6 @@ export function PlanPage() {
   const currency = settings?.defaultCurrency ?? "EUR";
   const money = useMoney(currency);
   const plain = usePlainAmount(currency);
-  const compact = useCompact(currency);
   const now = currentPeriod(settings?.timezone);
   const [params, setParams] = useSearchParams();
   // In December the year is nearly done, so the plan looks at the next one.
@@ -170,11 +165,6 @@ export function PlanPage() {
               ),
             }
           : {})}
-        format={compact}
-        labels={{
-          base: t(chosen ? "without" : "saved"),
-          plan: chosen?.name ?? "",
-        }}
       />
     </div>
   );
@@ -182,6 +172,7 @@ export function PlanPage() {
     <Page
       id="page-plan"
       hero={hero}
+      waves={<HeroWaves single />}
       title={t("plan")}
       titleControl={
         <div>

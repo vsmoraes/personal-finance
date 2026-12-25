@@ -96,7 +96,7 @@ Title Case for titles, buttons and section headers in English; sentence case for
 ## Components
 
 - **Page and hero**: the title with a chip under it for the month, year or account, the avatar at the top right, and the screen's headline figure or chart inside the hero.
-- **Account cards** (Summary hero on a phone): the open account centred with what is left to spend this month (digits roll into place), a bar, the budget and days left; the other accounts beside it, smaller and dimmer, each with its own figures, and a card to start a household when there is none. Swipe or tap to bring one forward: it slides into place while the hero fades into that account's colours, then the app opens the account. The hero ends in two slow waves instead of rounded corners.
+- **Account cards** (Summary hero on a phone): the open account centred with what is left to spend this month (digits roll into place), a bar, the budget and days left; the other accounts beside it, smaller and dimmer, each with its own figures, and a card to start a household when there is none. Swipe or tap to bring one forward: it slides into place while the hero fades into that account's colours, then the app opens the account. The hero ends in two slow waves instead of rounded corners; Transactions and Plan end in one, over their charts. Budgets and Reports keep rounded corners, with cards over them.
 - **Avatar menu**: account switching, Household, Settings, Connected Apps and Sign Out.
 - **Lists**: frosted, with hairlines that start where the text starts after a tile. Rows can carry a subtitle, a trailing value, a chevron, or a bar underneath. A reversed transaction's name and amount are struck through.
 - **Sheets**: frosted, with a close button and a check mark, or Cancel and a custom header such as the account chip.
@@ -110,9 +110,9 @@ Title Case for titles, buttons and section headers in English; sentence case for
 Every chart answers one question and has a text label for assistive tech. Lines and bars use the structure colour; the accent marks the point that matters (today, the chosen month or day) and spending next to money in; red only means saving went below zero or a budget went over.
 
 - **Pace** (Summary): cumulative spending that counts toward budgets against a dashed even-pace line, with today marked.
-- **Daily spending** (Transactions hero): each day of the month as a soft curve, the biggest day named.
+- **Daily spending** (Transactions hero): each day of the month as a soft white curve along the bottom of the hero, edge to edge, with the biggest day named by its largest entry ("Rent R$1.5K").
 - **Budget ring** (Budgets): each category's spending as an arc in its colour around what is left.
-- **Forecast** (Plan hero): savings through the year, with and without the chosen what-if.
+- **Forecast** (Plan hero): savings through the year in white, edge to edge, with the year without the chosen what-if dashed behind it and the year's end in the accent.
 - **Money In and Spent** (Reports): paired bars per month; tap one to see it in full. A switch shows the same months as a table.
 - **Where It Went** (Reports): one bar split by category, then each category with its share and its change from the same months a year before.
 - **Savings Rate** (Reports): the share of money in that was kept, each month, with the year's average.

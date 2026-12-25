@@ -511,11 +511,11 @@ it("turns a what-if on and shows the year with and without it", async () => {
       "€1,200.00 less than without the New Car what-if",
     ),
   );
-  expect(
-    screen.getByRole("img", {
-      name: `Savings through ${next}, month by month.`,
-    }),
-  ).toHaveTextContent("New Car");
+  // The year without the what-if is drawn dashed behind the line with it.
+  const chart = screen.getByRole("img", {
+    name: `Savings through ${next}, month by month.`,
+  });
+  expect(chart.querySelectorAll("path[stroke-dasharray]")).toHaveLength(1);
 });
 
 it("switches the category report between months", async () => {
