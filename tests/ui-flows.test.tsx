@@ -269,11 +269,13 @@ it("shows what is left to spend, the pace, and covers an overspent category for 
   // While the month loads, the hero is a skeleton, not a spinner.
   expect(screen.getAllByRole("status")[0]).toHaveAttribute("aria-busy", "true");
   // The account card and the pace card both say what is left.
-  expect((await screen.findAllByText("Left to Spend")).length).toBeGreaterThan(
-    1,
+  await waitFor(() =>
+    expect(screen.getAllByText("Left to Spend").length).toBeGreaterThan(1),
+  );
+  await waitFor(() =>
+    expect(within(byId("account-card-left")).getByText("€330.00")).toBeTruthy(),
   );
   expect(byId("summary-left")).toHaveTextContent("330.00");
-  expect(within(byId("account-card-left")).getByText("€330.00")).toBeTruthy();
   expect(
     screen.getByRole("img", {
       name: /Spending this month: €270\.00 of a €600\.00 budget/,

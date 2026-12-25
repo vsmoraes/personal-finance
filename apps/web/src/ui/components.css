@@ -182,6 +182,7 @@ body::before {
 }
 .page {
   --page-max: 720px;
+  overflow-x: clip;
   padding-bottom: calc(132px + env(safe-area-inset-bottom));
 }
 .page-header {
@@ -1419,45 +1420,6 @@ a.row:active {
   }
 }
 
-/* Account cards: the open account in front, the others a swipe away. */
-.account-cards-track {
-  display: flex;
-  gap: 12px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  margin: 0 -16px;
-  padding: 4px 16px 6px;
-}
-.account-cards-track::-webkit-scrollbar {
-  display: none;
-}
-.account-card {
-  flex: 0 0 86%;
-  scroll-snap-align: start;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 176px;
-  padding: 18px;
-  border: 0;
-  border-radius: 24px;
-  text-align: left;
-  color: var(--on-hero);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 60%),
-    rgba(255, 255, 255, 0.1);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
-    0 20px 40px rgba(0, 0, 0, 0.25);
-}
-.account-card.is-other {
-  justify-content: space-between;
-  opacity: 0.8;
-}
 .account-card-top {
   display: flex;
   justify-content: space-between;
@@ -1715,9 +1677,10 @@ a.row:active {
 .quick-action > span {
   display: grid;
   place-items: center;
-  width: 50px;
-  height: 50px;
-  border-radius: 25px;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: var(--brand-soft);
   color: var(--brand-text);
 }
 /* Three figures in one glass card, split by hairlines. */
@@ -2775,4 +2738,196 @@ a.row:active {
     max-width: 620px;
     margin-inline: 0;
   }
+}
+
+/*
+ * Summary's hero on a phone: each account's colours as layers that fade into
+ * one another, the cards centred, and two slow waves where it meets the page.
+ */
+.page-header.is-hero.has-waves {
+  position: relative;
+  padding-bottom: 46px;
+  border-radius: 0;
+  background: none;
+}
+.page-header.has-waves > :not(.hero-layers):not(.hero-waves) {
+  position: relative;
+  z-index: 2;
+}
+.hero-layers,
+.hero-layers > span {
+  position: absolute;
+  inset: 0;
+}
+.hero-layers {
+  overflow: hidden;
+  border-radius: inherit;
+}
+.hero-layers > span {
+  transition: opacity 0.45s ease;
+}
+.hero-waves {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  z-index: 1;
+  height: 40px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.hero-waves svg {
+  display: block;
+  width: 200%;
+  height: 40px;
+}
+.hero-wave.is-back {
+  fill: #ffffff;
+  fill-opacity: 0.35;
+  animation: hero-drift 14s linear infinite reverse;
+}
+.hero-wave.is-front {
+  fill: var(--canvas);
+  animation: hero-drift 9s linear infinite;
+}
+@keyframes hero-drift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.account-stack-mobile {
+  margin-top: 2px;
+}
+.account-deck {
+  position: relative;
+  height: 186px;
+  touch-action: pan-y;
+}
+.deck-card {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  width: min(308px, calc(100% - 50px));
+  height: 178px;
+  padding: 18px;
+  border: 0;
+  border-radius: 24px;
+  text-align: left;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.3),
+    0 18px 40px rgba(0, 0, 0, 0.2);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(22px) saturate(160%);
+  cursor: pointer;
+  transition:
+    transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.45s ease;
+}
+.deck-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.deck-card-name {
+  font-size: 15px;
+  font-weight: 800;
+}
+.deck-card-who,
+.deck-card-label,
+.deck-card-foot {
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+.deck-card-label {
+  margin-top: 18px;
+}
+.deck-card-amount {
+  display: block;
+  margin-top: 6px;
+  font-size: 38px;
+  line-height: 1;
+  font-weight: 600;
+}
+.deck-card-bar {
+  display: block;
+  height: 5px;
+  margin-top: 16px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.28);
+}
+.deck-card-bar > span {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: #ffffff;
+  transition: width 0.6s ease;
+}
+.deck-card-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.deck-card.is-new {
+  background: rgba(255, 255, 255, 0.16);
+}
+.deck-card.is-new .deck-card-amount {
+  margin-top: 8px;
+}
+.account-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+.account-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: #ffffff;
+  opacity: 0.45;
+  transition:
+    width 0.45s ease,
+    opacity 0.45s ease;
+}
+.account-dots span.is-on {
+  width: 18px;
+  opacity: 1;
+}
+.odometer-digit {
+  height: 1em;
+  line-height: 1;
+}
+.odometer-digit > span > span {
+  display: block;
+  height: 1em;
+  line-height: 1;
+}
+.odometer-digit > span {
+  transition: transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-wave {
+    animation: none;
+  }
+}
+@media (min-width: 1024px) {
+  .page-header.is-hero.has-waves {
+    padding-bottom: 28px;
+    border-radius: 30px;
+  }
+  .hero-waves {
+    display: none;
+  }
+}
+/* The avatar menu opens over the account cards. */
+.page-header.is-hero.has-waves > .page-header-top {
+  z-index: 3;
 }

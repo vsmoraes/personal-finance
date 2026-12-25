@@ -29,15 +29,16 @@ import {
 } from "../ui/components.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { useToast } from "../ui/overlays.tsx";
+import {
+  AccountStack,
+  HeroLayers,
+  HeroWaves,
+  useAccountStack,
+} from "./account-stack.tsx";
 import { InviteBanner } from "./accounts.tsx";
 import { moveBudget } from "./budget-actions.ts";
 import { BudgetRow } from "./budgets.tsx";
-import {
-  AccountButton,
-  AccountCards,
-  PeriodTitle,
-  useEntry,
-} from "./shell.tsx";
+import { AccountButton, PeriodTitle, useEntry } from "./shell.tsx";
 import { consolidate, TransactionRow } from "./transaction-feed.tsx";
 
 /**
@@ -52,6 +53,7 @@ export function Summary() {
   const compact = useCompact(currency);
   const { openTransaction } = useEntry();
   const navigate = useNavigate();
+  const stack = useAccountStack();
   const now = currentPeriod(settings?.timezone);
   const [stored, setPeriod] = usePeriod(now);
   // Summary is about one month; a year link opens its current or first month.
@@ -157,10 +159,12 @@ export function Summary() {
         />
       }
       toolbar={<AccountButton />}
+      heroBackdrop={<HeroLayers stack={stack} />}
+      waves={<HeroWaves />}
       hero={
         <>
           <div className="only-phone">
-            <AccountCards />
+            <AccountStack stack={stack} />
           </div>
           <div className="only-desk">{deskFigures}</div>
         </>
@@ -199,7 +203,7 @@ export function Summary() {
             className="quick-action"
             onClick={run}
           >
-            <span className="glass" aria-hidden>
+            <span aria-hidden>
               <Icon name={icon} size={20} weight={2.2} />
             </span>
             {t(`quick_${key}`)}

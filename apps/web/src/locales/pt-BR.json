@@ -628,5 +628,8 @@
   "yourColorsHelp": "Idioma, aparência, cores e formato de data são só seus. Com as cores de cada conta ativadas, mudar para uma casa também muda para as cores dela.",
   "accountColors": "Cores da casa",
   "accountColorsHelp": "Todos na casa veem estas cores, a não ser quem use as próprias em todo lugar.",
-  "reversedOn": "Estornada em {{date}}. Não conta mais em nenhum total."
+  "reversedOn": "Estornada em {{date}}. Não conta mais em nenhum total.",
+  "newAccount": "Nova conta",
+  "shareMoney": "Compartilhe dinheiro com alguém",
+  "inviteByEmail": "Convidar por e-mail"
 }

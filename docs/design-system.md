@@ -96,7 +96,7 @@ Title Case for titles, buttons and section headers in English; sentence case for
 ## Components
 
 - **Page and hero**: the title with a chip under it for the month, year or account, the avatar at the top right, and the screen's headline figure or chart inside the hero.
-- **Account cards**: the open account in front, with what is left to spend this month (digits roll into place), a bar, the budget and days left; the others a swipe or tap away. Opening another account switches the whole app to it, in its colours.
+- **Account cards** (Summary hero on a phone): the open account centred with what is left to spend this month (digits roll into place), a bar, the budget and days left; the other accounts beside it, smaller and dimmer, each with its own figures, and a card to start a household when there is none. Swipe or tap to bring one forward: it slides into place while the hero fades into that account's colours, then the app opens the account. The hero ends in two slow waves instead of rounded corners.
 - **Avatar menu**: account switching, Household, Settings, Connected Apps and Sign Out.
 - **Lists**: frosted, with hairlines that start where the text starts after a tile. Rows can carry a subtitle, a trailing value, a chevron, or a bar underneath. A reversed transaction's name and amount are struck through.
 - **Sheets**: frosted, with a close button and a check mark, or Cancel and a custom header such as the account chip.
